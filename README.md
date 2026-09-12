@@ -12,7 +12,7 @@ API REST da plataforma NectOne (organização e descoberta de eventos e comunida
 | Linguagem | TypeScript | ^5.9 |
 | Framework HTTP | Express | ^5.2 |
 | ORM | Prisma | ^6.19 |
-| Banco de dados | PostgreSQL | 16 (via Docker) |
+| Banco de dados | PostgreSQL | instância local (gerenciada via pgAdmin4) |
 | Autenticação | JWT (`jsonwebtoken`) + `bcryptjs` | — |
 | Validação | Zod | ^4 |
 | E-mail | Nodemailer (SMTP) | ^10 |
@@ -51,25 +51,22 @@ O único fluxo já implementado ponta a ponta é `GET /health`, que existe só p
 
 ### Pré-requisitos
 - Node.js 24+
-- Docker Desktop (para Postgres e MailDev locais)
+- PostgreSQL instalado localmente, gerenciado pelo pgAdmin4
+- Uma conta de e-mail com SMTP real para envio (ex: um domínio próprio, SendGrid, etc.)
 
 ### 1. Instalar dependências
 ```bash
 npm install
 ```
 
-### 2. Configurar variáveis de ambiente
+### 2. Criar o banco de dados
+No pgAdmin4, crie um banco chamado `nectone` (ou o nome que preferir) na sua instância local do Postgres.
+
+### 3. Configurar variáveis de ambiente
 ```bash
 cp .env.example .env
 ```
-O `.env.example` já vem pronto para o ambiente local (Postgres do Docker na porta **5433** — a 5432 é usada pelo Postgres nativo desta máquina; e-mails indo para o MailDev local).
-
-### 3. Subir Postgres e MailDev
-```bash
-docker compose up -d
-```
-- Postgres: `localhost:5433`
-- MailDev (visualizar e-mails enviados): http://localhost:1080
+Ajuste `DATABASE_URL` com o usuário, senha, porta e nome do banco configurados no seu pgAdmin4, e preencha `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` e `SMTP_PASS` com as credenciais reais da conta de e-mail usada para envio.
 
 ### 4. Gerar o Prisma Client e aplicar migrations
 ```bash

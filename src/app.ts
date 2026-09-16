@@ -1,20 +1,23 @@
-import express from 'express';
-import { userRoutes } from './routes/userRoutes';
-import { errorHandler } from './middlewares/errorHandler';
+import cors from 'cors'
+import express from 'express'
+import helmet from 'helmet'
+import morgan from 'morgan'
 
-const app = express();
+import { env } from './config/env'
+import { errorHandler } from './middlewares/errorHandler'
+import { routes } from './routes'
 
-app.use(express.json());
+const app = express()
 
-// Rotas
-app.use(userRoutes);
+app.use(helmet())
+app.use(cors({ origin: env.CORS_ORIGIN, credentials: true }))
+app.use(morgan(env.NODE_ENV === 'development' ? 'dev' : 'combined'))
+app.use(express.json())
+app.use(express.urlencoded({ extended: true }))
 
-// Health check (opcional, mas útil)
-app.get('/health', (req, res) => {
-  res.json({ status: 'ok' });
-});
+app.use(routes)
 
 // Error handler (SEMPRE por último)
-app.use(errorHandler);
+app.use(errorHandler)
 
-export { app };
+export { app }

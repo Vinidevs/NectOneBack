@@ -19,4 +19,10 @@ export class UserRepository {
       data,
     });
   }
+
+  async findById(id: string): Promise<User | null> {
+    return prisma.user.findUnique({
+      where: { id },
+    });
+  }
 }

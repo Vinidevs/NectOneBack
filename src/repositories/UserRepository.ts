@@ -1,6 +1,5 @@
-import { PrismaClient, User } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { User } from '@prisma/client';
+import { prisma } from '../config/prisma';
 
 export class UserRepository {
   async findByEmail(email: string): Promise<User | null> {

@@ -11,11 +11,11 @@ const testUser = {
 
 describe('Auth — POST /auth/register', () => {
   beforeAll(async () => {
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: { email: testUser.email } });
   });
 
   afterAll(async () => {
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: { email: testUser.email } });
   });
 
   it('deve cadastrar um usuário com sucesso (201)', async () => {
@@ -53,12 +53,12 @@ describe('Auth — POST /auth/register', () => {
 
 describe('Auth — POST /auth/login', () => {
   beforeAll(async () => {
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: { email: testUser.email } });
     await request(app).post('/auth/register').send(testUser);
   });
 
   afterAll(async () => {
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: { email: testUser.email } });
   });
 
   it('deve fazer login com sucesso (200 + token)', async () => {
@@ -98,7 +98,7 @@ describe('Auth — GET /auth/me', () => {
   let token: string;
 
   beforeAll(async () => {
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: { email: testUser.email } });
     await request(app).post('/auth/register').send(testUser);
 
     const loginRes = await request(app).post('/auth/login').send({
@@ -110,7 +110,7 @@ describe('Auth — GET /auth/me', () => {
   });
 
   afterAll(async () => {
-    await prisma.user.deleteMany();
+    await prisma.user.deleteMany({ where: { email: testUser.email } });
   });
 
   it('deve retornar 401 sem token', async () => {

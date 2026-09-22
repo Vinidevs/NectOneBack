@@ -24,4 +24,23 @@ export class UserRepository {
       where: { id },
     });
   }
+
+  async update(id: string, data: Partial<User>) {
+    return prisma.user.update({
+      where: { id },
+      data,
+    });
+  }
+  
+  async findByResetTokenHash(hash: string) {
+  return prisma.user.findFirst({
+    where: {
+      resetPasswordTokenHash: hash,
+      resetPasswordExpiresAt: {
+        gt: new Date(),
+      },
+    },
+  });
+  }
+
 }

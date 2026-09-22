@@ -29,20 +29,4 @@ userRoutes.get('/auth/me', authMiddleware, async (req, res, next) => {
   }
 });
 
-userRoutes.post('/auth/forgot-password', async (req, res, next) => {
-  try {
-    await userController.forgotPassword(req, res);
-  } catch (err) {
-    next(err);
-  }
-});
-
-userRoutes.post('/auth/reset-password', async (req, res, next) => {
-  try {
-    await userController.resetPassword(req, res);
-  } catch (err) {
-    next(err);
-  }
-});
-
 export { userRoutes };

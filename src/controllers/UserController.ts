@@ -1,11 +1,6 @@
 import { Request, Response } from 'express';
 import { UserService } from '../services/UserService';
-import { 
-  registerSchema, 
-  loginSchema, 
-  forgotPasswordSchema,
-  resetPasswordSchema
-} from '../validators/userValidator';
+import { registerSchema, loginSchema } from '../validators/userValidator';
 import { AppError } from '../errors/AppError';
 
 export class UserController {
@@ -37,19 +32,4 @@ export class UserController {
     const user = await this.userService.getById(req.user.id);
     return res.status(200).json(user);
   }
-
-  async forgotPassword(req: Request, res: Response) {
-    const { email } = forgotPasswordSchema.parse(req.body);
-    const result = await this.userService.forgotPassword(email);
-
-    return res.status(200).json(result);
-  }
-
-  async resetPassword(req: Request, res: Response) {
-  const data = resetPasswordSchema.parse(req.body);
-  const result = await this.userService.resetPassword(data);
-
-  return res.status(200).json(result);
-}
-
 }

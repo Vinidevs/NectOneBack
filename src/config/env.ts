@@ -10,7 +10,7 @@ const envSchema = z.object({
   JWT_EXPIRES_IN: z.string().default('7d'),
   SMTP_HOST: z.string().min(1),
   SMTP_PORT: z.coerce.number().default(587),
-  SMTP_SECURE: z.coerce.boolean().default(false),
+  SMTP_SECURE: z.preprocess((v) => v === 'true' || v === true, z.boolean()).default(false),
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   MAIL_FROM: z.string().min(1),

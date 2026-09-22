@@ -13,6 +13,19 @@ export class UserService {
     this.userRepository = new UserRepository();
   }
 
+  private toPublicUser(user: {
+    id: string;
+    name: string;
+    email: string;
+    role: string;
+    createdAt: Date;
+    updatedAt: Date;
+    [key: string]: unknown;
+  }) {
+    const { id, name, email, role, createdAt, updatedAt } = user;
+    return { id, name, email, role, createdAt, updatedAt };
+  }
+
   async register(data: RegisterInput) {
     const { name, email, password, role } = data;
 
@@ -30,8 +43,7 @@ export class UserService {
       role,
     });
 
-    const { password: _, ...userWithoutPassword } = user;
-    return userWithoutPassword;
+    return this.toPublicUser(user);
   }
 
   async login(data: LoginInput) {
@@ -48,9 +60,8 @@ export class UserService {
     }
 
     const token = generateToken({ id: user.id, role: user.role });
-    const { password: _, ...userWithoutPassword } = user;
 
-    return { token, user: userWithoutPassword };
+    return { token, user: this.toPublicUser(user) };
   }
 
   async getById(id: string) {
@@ -59,8 +70,7 @@ export class UserService {
       throw new AppError('Usuário não encontrado', 404);
     }
 
-    const { password: _, ...userWithoutPassword } = user;
-    return userWithoutPassword;
+    return this.toPublicUser(user);
   }
 
   async forgotPassword(email: string) {
@@ -84,7 +94,7 @@ export class UserService {
     });
 
     const frontendUrl = process.env.FRONTEND_URL || 'http://localhost:3000';
-    const resetLink = `${frontendUrl}/redefinir-senha?token=${resetToken}`;
+    const resetLink = `${frontendUrl}/pages/autenticacao/redefinir-senha?token=${resetToken}`;
 
     await sendMail({
       to: user.email,

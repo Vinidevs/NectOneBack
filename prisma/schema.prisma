@@ -17,4 +17,25 @@ model User {
   updatedAt DateTime @updatedAt
   resetPasswordTokenHash String?
   resetPasswordExpiresAt DateTime?
+  eventos Evento[]
+}
+
+model Evento {
+  id               String    @id @default(uuid())
+  titulo           String
+  descricao        String    @db.Text
+  categoria        String
+  dataHora         DateTime  @map("data_hora")
+  local            String
+  capacidade       Int?
+  imagemCapa       String?   @map("imagem_capa")
+  contadorVisualizacoes Int  @default(0) @map("contador_visualizacoes")
+  
+  organizadorId    String    @map("organizador_id")
+  organizador      User      @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
+
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  @@map("eventos")
 }

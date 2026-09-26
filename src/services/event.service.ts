@@ -95,6 +95,8 @@ export class EventService {
       throw new AppError('Evento não encontrado', 404);
     }
 
+    
+
     const updateData: Record<string, unknown> = {};
 
     if (data.titulo !== undefined) updateData.titulo = data.titulo;
@@ -106,5 +108,14 @@ export class EventService {
     if (data.imagemCapa !== undefined) updateData.imagemCapa = data.imagemCapa;
 
     return await this.eventRepository.update(id, updateData);
+  }
+
+    async deleteEvent(id: string): Promise<void> {
+    const event = await this.eventRepository.findById(id);
+    if (!event) {
+      throw new AppError('Evento não encontrado', 404);
+    }
+
+    await this.eventRepository.delete(id);
   }
 }

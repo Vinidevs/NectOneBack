@@ -16,5 +16,11 @@ eventRouter.put(
   ownershipMiddleware,
   eventController.update,
 );
+eventRouter.delete(
+  '/events/:id',
+  authMiddleware,
+  ownershipMiddleware,
+  eventController.delete,
+);
 
 export default eventRouter;

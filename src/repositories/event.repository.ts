@@ -8,6 +8,7 @@ interface FindAllEventsParams {
   dataHora?: string;
   local?: string;
   titulo?: string;
+  organizadorId?: string;
 }
 
 export class EventRepository {
@@ -41,11 +42,23 @@ export class EventRepository {
     });
   }
 
-  async findAll({ page, pageSize, categoria, dataHora, local, titulo }: FindAllEventsParams) {
+  async findAll({
+    page,
+    pageSize,
+    categoria,
+    dataHora,
+    local,
+    titulo,
+    organizadorId,
+  }: FindAllEventsParams) {
     const skip = (page - 1) * pageSize;
     const take = pageSize;
 
     const where: Prisma.EventoWhereInput = {};
+
+    if (organizadorId) {
+      where.organizadorId = organizadorId;
+    }
 
     if (categoria) {
       where.categoria = { contains: categoria, mode: 'insensitive' };

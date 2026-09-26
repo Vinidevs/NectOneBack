@@ -73,4 +73,19 @@ export class EventService {
       titulo: filters.titulo,
     });
   }
+
+  async listMyEvents(organizadorId: string, filters: ListEventsDTO = {}) {
+  const page = Number(filters.page) > 0 ? Number(filters.page) : 1;
+  const pageSize = Number(filters.pageSize) > 0 ? Number(filters.pageSize) : 10;
+
+  return await this.eventRepository.findAll({
+    page,
+    pageSize,
+    organizadorId,
+    categoria: filters.categoria,
+    dataHora: filters.dataHora,
+    local: filters.local,
+    titulo: filters.titulo,
+  });
+}
 }

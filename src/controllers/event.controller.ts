@@ -58,4 +58,28 @@ export class EventController {
       next(error);
     }
   }
+
+  async mine(req: Request, res: Response, next: NextFunction): Promise<void> {
+  try {
+    const organizadorId = req.user?.id;
+    if (!organizadorId) {
+      throw new AppError('Utilizador não autenticado', 401);
+    }
+
+    const { page, pageSize, categoria, dataHora, local, titulo } = req.query;
+
+    const result = await eventService.listMyEvents(organizadorId, {
+      page: page as string,
+      pageSize: pageSize as string,
+      categoria: categoria as string,
+      dataHora: dataHora as string,
+      local: local as string,
+      titulo: titulo as string,
+    });
+
+    res.status(200).json(result);
+  } catch (error) {
+    next(error);
+  }
+}
 }

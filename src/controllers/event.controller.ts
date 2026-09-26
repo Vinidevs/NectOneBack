@@ -1,8 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { EventService } from '../services/event.service';
-import { createEventSchema } from '../validators/event.validator';
 import { AppError } from '../errors/AppError';
-
+import { createEventSchema, updateEventSchema } from '../validators/event.validator';
 const eventService = new EventService();
 
 export class EventController {
@@ -82,4 +81,22 @@ export class EventController {
     next(error);
   }
 }
+
+  async update(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = req.params;
+      const eventId = Array.isArray(id) ? id[0] : id;
+
+      const validationResult = updateEventSchema.safeParse(req.body);
+      if (!validationResult.success) {
+        throw new AppError('Erro de validação', 400);
+      }
+
+      const event = await eventService.updateEvent(eventId, validationResult.data);
+
+      res.status(200).json(event);
+    } catch (error) {
+      next(error);
+    }
+  }
 }

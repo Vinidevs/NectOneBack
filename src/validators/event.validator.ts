@@ -9,3 +9,5 @@ export const createEventSchema = z.object({
   capacidade: z.number().int().positive().optional(),
   imagemCapa: z.string().url('A imagem de capa deve ser um URL válido.').optional(),
 });
+
+export const updateEventSchema = createEventSchema.partial();

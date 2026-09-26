@@ -1,51 +1,46 @@
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
 import { EventService } from '../services/event.service';
 import { createEventSchema } from '../validators/event.validator';
+import { AppError } from '../errors/AppError';
 
 const eventService = new EventService();
 
 export class EventController {
-  async create(req: Request, res: Response): Promise<Response> {
+  async create(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      // 1. Validar dados de entrada com o Zod
       const validationResult = createEventSchema.safeParse(req.body);
       if (!validationResult.success) {
-        return res.status(400).json({ 
-          message: 'Erro de validação.', 
-          errors: validationResult.error.format() 
-        });
+        throw new AppError('Erro de validação', 400);
       }
 
-      // 2. Obter o ID do organizador autenticado
-      const organizadorId = req.user?.id || (req as any).userId;
+      const organizadorId = req.user?.id;
       if (!organizadorId) {
-        return res.status(401).json({ message: 'Utilizador não autenticado.' });
+        throw new AppError('Utilizador não autenticado', 401);
       }
 
-      // 3. Criar o evento utilizando os dados validados e o ID do organizador logado
       const event = await eventService.createEvent({
         ...validationResult.data,
         organizadorId,
       });
 
-      return res.status(201).json(event);
-    } catch (error: any) {
-      return res.status(400).json({ message: error.message || 'Erro ao criar evento.' });
+      res.status(201).json(event);
+    } catch (error) {
+      next(error);
     }
   }
 
-  async show(req: Request, res: Response): Promise<Response> {
+  async show(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = req.params;
       const eventId = Array.isArray(id) ? id[0] : id;
       const event = await eventService.getEventById(eventId);
-      return res.status(200).json(event);
-    } catch (error: any) {
-      return res.status(404).json({ message: error.message || 'Evento não encontrado.' });
+      res.status(200).json(event);
+    } catch (error) {
+      next(error);
     }
   }
 
-  async index(req: Request, res: Response): Promise<Response> {
+  async index(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { page, pageSize, categoria, dataHora, local, titulo } = req.query;
 
@@ -58,9 +53,9 @@ export class EventController {
         titulo: titulo as string,
       });
 
-      return res.status(200).json(result);
-    } catch (error: any) {
-      return res.status(500).json({ message: error.message || 'Erro ao listar eventos.' });
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
     }
   }
 }

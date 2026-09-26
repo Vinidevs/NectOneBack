@@ -1,6 +1,5 @@
-import { PrismaClient, Evento, Prisma } from '@prisma/client';
-
-const prisma = new PrismaClient();
+import { Evento, Prisma } from '@prisma/client';
+import { prisma } from '../config/prisma';
 
 interface FindAllEventsParams {
   page: number;
@@ -29,6 +28,15 @@ export class EventRepository {
             email: true,
           },
         },
+      },
+    });
+  }
+
+  async incrementViews(id: string): Promise<Evento> {
+    return await prisma.evento.update({
+      where: { id },
+      data: {
+        contadorVisualizacoes: { increment: 1 },
       },
     });
   }

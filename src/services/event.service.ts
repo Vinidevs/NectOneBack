@@ -1,5 +1,6 @@
 import { EventRepository } from '../repositories/event.repository';
 import { Evento } from '@prisma/client';
+import { AppError } from '../errors/AppError';
 
 export interface CreateEventDTO {
   titulo: string;
@@ -30,7 +31,7 @@ export class EventService {
 
   async createEvent(data: CreateEventDTO): Promise<Evento> {
     if (!data.titulo || !data.descricao || !data.dataHora || !data.local) {
-      throw new Error('Campos obrigatórios ausentes.');
+      throw new AppError('Campos obrigatórios ausentes', 400);
     }
 
     return await this.eventRepository.create({
@@ -50,22 +51,26 @@ export class EventService {
   async getEventById(id: string): Promise<Evento> {
     const event = await this.eventRepository.findById(id);
     if (!event) {
-      throw new Error('Evento não encontrado.');
+      throw new AppError('Evento não encontrado', 404);
     }
-    return event;
+
+    await this.eventRepository.incrementViews(id);
+
+    const updated = await this.eventRepository.findById(id);
+    return updated!;
   }
 
-    async listEvents(filters: ListEventsDTO = {}) {
-        const page = Number(filters.page) > 0 ? Number(filters.page) : 1;
-        const pageSize = Number(filters.pageSize) > 0 ? Number(filters.pageSize) : 10;
+  async listEvents(filters: ListEventsDTO = {}) {
+    const page = Number(filters.page) > 0 ? Number(filters.page) : 1;
+    const pageSize = Number(filters.pageSize) > 0 ? Number(filters.pageSize) : 10;
 
-        return await this.eventRepository.findAll({
-        page,
-        pageSize,
-        categoria: filters.categoria,
-        dataHora: filters.dataHora,
-        local: filters.local,
-        titulo: filters.titulo,
-        });
-    }
+    return await this.eventRepository.findAll({
+      page,
+      pageSize,
+      categoria: filters.categoria,
+      dataHora: filters.dataHora,
+      local: filters.local,
+      titulo: filters.titulo,
+    });
+  }
 }

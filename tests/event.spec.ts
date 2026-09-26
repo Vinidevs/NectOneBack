@@ -28,10 +28,10 @@ describe('Event Creation and Listing E2E', () => {
   });
 
   afterAll(async () => {
-    await prisma.evento.deleteMany({ where: { organizadorId: userId } });
-    await prisma.user.delete({ where: { id: userId } });
-    await prisma.$disconnect();
-  });
+  await prisma.evento.deleteMany({ where: { organizadorId: userId } });
+  await prisma.user.deleteMany({ where: { id: userId } });  // ← deleteMany
+  await prisma.$disconnect();
+});
 
   it('deve criar um evento com sucesso quando os dados são válidos e o utilizador está autenticado', async () => {
     const response = await request(app)
@@ -75,7 +75,8 @@ describe('Event Creation and Listing E2E', () => {
       });
 
     expect(response.status).toBe(400);
-    expect(response.body).toHaveProperty('errors');
+    expect(response.body).toHaveProperty('message');
+    expect(response.body.message).toBe('Erro de validação');
   });
 
   it('deve listar eventos com paginação e filtros com sucesso', async () => {

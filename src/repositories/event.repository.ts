@@ -6,8 +6,11 @@ interface FindAllEventsParams {
   pageSize: number;
   categoria?: string;
   dataHora?: string;
+  dataInicio?: string;
+  dataFim?: string;
   local?: string;
   titulo?: string;
+  search?: string;
   organizadorId?: string;
 }
 
@@ -47,42 +50,71 @@ export class EventRepository {
     pageSize,
     categoria,
     dataHora,
+    dataInicio,
+    dataFim,
     local,
     titulo,
+    search,
     organizadorId,
   }: FindAllEventsParams) {
     const skip = (page - 1) * pageSize;
     const take = pageSize;
 
-    const where: Prisma.EventoWhereInput = {};
+    const andConditions: Prisma.EventoWhereInput[] = [];
 
     if (organizadorId) {
-      where.organizadorId = organizadorId;
+      andConditions.push({ organizadorId });
     }
 
     if (categoria) {
-      where.categoria = { contains: categoria, mode: 'insensitive' };
+      andConditions.push({ categoria: { contains: categoria, mode: 'insensitive' } });
     }
 
     if (local) {
-      where.local = { contains: local, mode: 'insensitive' };
+      andConditions.push({ local: { contains: local, mode: 'insensitive' } });
     }
 
     if (titulo) {
-      where.titulo = { contains: titulo, mode: 'insensitive' };
+      andConditions.push({ titulo: { contains: titulo, mode: 'insensitive' } });
     }
 
-    if (dataHora) {
+    if (search) {
+      andConditions.push({
+        OR: [
+          { titulo: { contains: search, mode: 'insensitive' } },
+          { categoria: { contains: search, mode: 'insensitive' } },
+          { local: { contains: search, mode: 'insensitive' } },
+        ],
+      });
+    }
+
+    if (dataInicio || dataFim) {
+      const dataHoraRange: Prisma.DateTimeFilter = {};
+
+      if (dataInicio) {
+        const start = new Date(dataInicio);
+        start.setUTCHours(0, 0, 0, 0);
+        dataHoraRange.gte = start;
+      }
+
+      if (dataFim) {
+        const end = new Date(dataFim);
+        end.setUTCHours(23, 59, 59, 999);
+        dataHoraRange.lte = end;
+      }
+
+      andConditions.push({ dataHora: dataHoraRange });
+    } else if (dataHora) {
       const startOfDay = new Date(dataHora);
       startOfDay.setUTCHours(0, 0, 0, 0);
       const endOfDay = new Date(dataHora);
       endOfDay.setUTCHours(23, 59, 59, 999);
 
-      where.dataHora = {
-        gte: startOfDay,
-        lte: endOfDay,
-      };
+      andConditions.push({ dataHora: { gte: startOfDay, lte: endOfDay } });
     }
+
+    const where: Prisma.EventoWhereInput =
+      andConditions.length > 0 ? { AND: andConditions } : {};
 
     const [events, total] = await Promise.all([
       prisma.evento.findMany({

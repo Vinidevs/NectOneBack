@@ -18,8 +18,11 @@ export interface ListEventsDTO {
   pageSize?: string | number;
   categoria?: string;
   dataHora?: string;
+  dataInicio?: string;
+  dataFim?: string;
   local?: string;
   titulo?: string;
+  search?: string;
 }
 
 export class EventService {
@@ -69,8 +72,11 @@ export class EventService {
       pageSize,
       categoria: filters.categoria,
       dataHora: filters.dataHora,
+      dataInicio: filters.dataInicio,
+      dataFim: filters.dataFim,
       local: filters.local,
       titulo: filters.titulo,
+      search: filters.search,
     });
   }
 
@@ -84,8 +90,11 @@ export class EventService {
     organizadorId,
     categoria: filters.categoria,
     dataHora: filters.dataHora,
+    dataInicio: filters.dataInicio,
+    dataFim: filters.dataFim,
     local: filters.local,
     titulo: filters.titulo,
+    search: filters.search,
   });
 }
 

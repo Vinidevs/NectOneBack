@@ -8,30 +8,48 @@ const prisma = new PrismaClient();
 describe('Event Creation and Listing E2E', () => {
   let authToken: string;
   let userId: string;
+  let participanteToken: string;
+  let participanteId: string;
 
   beforeAll(async () => {
+    const secret = process.env.JWT_SECRET || 'default_secret';
+
     const user = await prisma.user.create({
       data: {
         name: 'Organizador Teste',
         email: `test-${Date.now()}@email.com`,
         password: 'hashed_password_dummy',
-        role: 'USER',
+        role: 'organizador',
       },
     });
     userId = user.id;
 
-    const secret = process.env.JWT_SECRET || 'default_secret';
-    authToken = sign({ id: user.id }, secret, {
+    authToken = sign({ id: user.id, role: user.role }, secret, {
       subject: user.id,
+      expiresIn: '1d',
+    });
+
+    const participante = await prisma.user.create({
+      data: {
+        name: 'Participante Teste',
+        email: `participante-${Date.now()}@email.com`,
+        password: 'hashed_password_dummy',
+        role: 'participante',
+      },
+    });
+    participanteId = participante.id;
+
+    participanteToken = sign({ id: participante.id, role: participante.role }, secret, {
+      subject: participante.id,
       expiresIn: '1d',
     });
   });
 
   afterAll(async () => {
-  await prisma.evento.deleteMany({ where: { organizadorId: userId } });
-  await prisma.user.deleteMany({ where: { id: userId } });  // ← deleteMany
-  await prisma.$disconnect();
-});
+    await prisma.evento.deleteMany({ where: { organizadorId: { in: [userId, participanteId] } } });
+    await prisma.user.deleteMany({ where: { id: { in: [userId, participanteId] } } });
+    await prisma.$disconnect();
+  });
 
   it('deve criar um evento com sucesso quando os dados são válidos e o utilizador está autenticado', async () => {
     const response = await request(app)
@@ -49,6 +67,22 @@ describe('Event Creation and Listing E2E', () => {
     expect(response.status).toBe(201);
     expect(response.body).toHaveProperty('id');
     expect(response.body.titulo).toBe('Workshop de Node.js');
+  });
+
+  it('deve retornar erro 403 se o utilizador autenticado não for organizador', async () => {
+    const response = await request(app)
+      .post('/events')
+      .set('Authorization', `Bearer ${participanteToken}`)
+      .send({
+        titulo: 'Workshop de um participante',
+        descricao: 'Participante não pode criar evento.',
+        categoria: 'Geral',
+        dataHora: '2026-10-15T18:00:00.000Z',
+        local: 'Sobral',
+      });
+
+    expect(response.status).toBe(403);
+    expect(response.body.message).toBe('Somente organizadores podem realizar esta ação');
   });
 
   it('deve retornar erro 401 se o utilizador não estiver autenticado', async () => {

@@ -18,6 +18,15 @@ export class EventRepository {
   async create(data: Prisma.EventoCreateInput): Promise<Evento> {
     return await prisma.evento.create({
       data,
+      include: {
+        organizador: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
     });
   }
 
@@ -148,6 +157,15 @@ export class EventRepository {
     return await prisma.evento.update({
       where: { id },
       data,
+      include: {
+        organizador: {
+          select: {
+            id: true,
+            name: true,
+            email: true,
+          },
+        },
+      },
     });
   }
 

@@ -142,4 +142,116 @@ describe('Event Creation and Listing E2E', () => {
     expect(filteredResponse.status).toBe(200);
     expect(filteredResponse.body.data[0].titulo).toContain('Festival');
   });
+
+  describe('campos do formulário (endereco, tags, preco, status)', () => {
+    const base = {
+      descricao: 'Descrição suficientemente longa para passar na validação.',
+      categoria: 'Tecnologia',
+      dataHora: '2026-11-20T14:00:00.000Z',
+      local: 'Sobral, CE',
+    };
+
+    it('deve persistir endereco, tags e preco, devolvendo preco como número', async () => {
+      const response = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({
+          ...base,
+          titulo: 'Evento pago com tags',
+          endereco: 'Campus Mucambinho — UFC Sobral',
+          tags: ['tecnologia', 'universitário'],
+          gratuito: false,
+          preco: 79.9,
+          capacidade: 200,
+        });
+
+      expect(response.status).toBe(201);
+      expect(response.body.endereco).toBe('Campus Mucambinho — UFC Sobral');
+      expect(response.body.tags).toEqual(['tecnologia', 'universitário']);
+      expect(response.body.gratuito).toBe(false);
+      // Decimal do Prisma serializaria como string; a API expõe número.
+      expect(typeof response.body.preco).toBe('number');
+      expect(response.body.preco).toBe(79.9);
+    });
+
+    it('deve zerar o preco quando o evento é gratuito', async () => {
+      const response = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...base, titulo: 'Evento gratuito', gratuito: true });
+
+      expect(response.status).toBe(201);
+      expect(response.body.gratuito).toBe(true);
+      expect(response.body.preco).toBeNull();
+    });
+
+    it('deve recusar evento gratuito com preco e apontar o campo', async () => {
+      const response = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...base, titulo: 'Gratuito contraditório', gratuito: true, preco: 50 });
+
+      expect(response.status).toBe(400);
+      expect(response.body.issues).toHaveProperty('preco');
+    });
+
+    it('deve recusar evento pago sem preco', async () => {
+      const response = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...base, titulo: 'Pago sem valor', gratuito: false });
+
+      expect(response.status).toBe(400);
+      expect(response.body.issues).toHaveProperty('preco');
+    });
+
+    it('não deve listar rascunho na listagem pública, mas deve listar em /events/mine', async () => {
+      const criado = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...base, titulo: 'Rascunho invisível', gratuito: true, status: 'draft' });
+
+      expect(criado.status).toBe(201);
+      expect(criado.body.status).toBe('draft');
+
+      const publica = await request(app).get('/events?pageSize=50');
+      const idsPublicos = publica.body.data.map((e: { id: string }) => e.id);
+      expect(idsPublicos).not.toContain(criado.body.id);
+
+      const minhas = await request(app)
+        .get('/events/mine?pageSize=50')
+        .set('Authorization', `Bearer ${authToken}`);
+      const idsMeus = minhas.body.data.map((e: { id: string }) => e.id);
+      expect(idsMeus).toContain(criado.body.id);
+    });
+
+    it('deve trocar rascunho para publicado via PUT', async () => {
+      const criado = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...base, titulo: 'Rascunho que vira publicado', gratuito: true, status: 'draft' });
+
+      const atualizado = await request(app)
+        .put(`/events/${criado.body.id}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ status: 'published' });
+
+      expect(atualizado.status).toBe(200);
+      expect(atualizado.body.status).toBe('published');
+
+      const publica = await request(app).get('/events?pageSize=50');
+      const idsPublicos = publica.body.data.map((e: { id: string }) => e.id);
+      expect(idsPublicos).toContain(criado.body.id);
+    });
+
+    it('deve recusar status fora de published/draft', async () => {
+      const response = await request(app)
+        .post('/events')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({ ...base, titulo: 'Status inventado', gratuito: true, status: 'arquivado' });
+
+      expect(response.status).toBe(400);
+      expect(response.body.issues).toHaveProperty('status');
+    });
+  });
 });

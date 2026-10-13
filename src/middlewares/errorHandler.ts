@@ -11,7 +11,7 @@ export function errorHandler(
   _next: NextFunction,
 ): void {
   if (error instanceof AppError) {
-    res.status(error.statusCode).json({ message: error.message })
+    res.status(error.statusCode).json({ message: error.message, issues: error.issues })
     return
   }
 

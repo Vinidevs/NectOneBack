@@ -9,7 +9,11 @@ export class EventController {
     try {
       const validationResult = createEventSchema.safeParse(req.body);
       if (!validationResult.success) {
-        throw new AppError('Erro de validação', 400);
+        throw new AppError(
+          'Erro de validação',
+          400,
+          validationResult.error.flatten().fieldErrors,
+        );
       }
 
       const organizadorId = req.user?.id;
@@ -97,7 +101,11 @@ export class EventController {
 
       const validationResult = updateEventSchema.safeParse(req.body);
       if (!validationResult.success) {
-        throw new AppError('Erro de validação', 400);
+        throw new AppError(
+          'Erro de validação',
+          400,
+          validationResult.error.flatten().fieldErrors,
+        );
       }
 
       const event = await eventService.updateEvent(eventId, validationResult.data);

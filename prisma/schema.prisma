@@ -26,11 +26,21 @@ model Evento {
   descricao        String    @db.Text
   categoria        String
   dataHora         DateTime  @map("data_hora")
+  // `local` é a cidade/UF (usada nos filtros da listagem); `endereco` é o
+  // logradouro completo, exibido só no detalhe do evento.
   local            String
+  endereco         String?
   capacidade       Int?
   imagemCapa       String?   @map("imagem_capa")
+  gratuito         Boolean   @default(false)
+  // Decimal no banco para não perder centavo; a API devolve número (ver
+  // serializeEvento em src/services/event.service.ts).
+  preco            Decimal?  @db.Decimal(10, 2)
+  tags             String[]  @default([])
+  // published | draft — rascunho não aparece na listagem pública.
+  status           String    @default("published")
   contadorVisualizacoes Int  @default(0) @map("contador_visualizacoes")
-  
+
   organizadorId    String    @map("organizador_id")
   organizador      User      @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
 

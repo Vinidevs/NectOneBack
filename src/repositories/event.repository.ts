@@ -12,10 +12,11 @@ interface FindAllEventsParams {
   titulo?: string;
   search?: string;
   organizadorId?: string;
+  status?: string;
 }
 
 export class EventRepository {
-  async create(data: Prisma.EventoCreateInput): Promise<Evento> {
+  async create(data: Prisma.EventoCreateInput) {
     return await prisma.evento.create({
       data,
       include: {
@@ -30,7 +31,7 @@ export class EventRepository {
     });
   }
 
-  async findById(id: string): Promise<Evento | null> {
+  async findById(id: string) {
     return await prisma.evento.findUnique({
       where: { id },
       include: {
@@ -65,6 +66,7 @@ export class EventRepository {
     titulo,
     search,
     organizadorId,
+    status,
   }: FindAllEventsParams) {
     const skip = (page - 1) * pageSize;
     const take = pageSize;
@@ -73,6 +75,10 @@ export class EventRepository {
 
     if (organizadorId) {
       andConditions.push({ organizadorId });
+    }
+
+    if (status) {
+      andConditions.push({ status });
     }
 
     if (categoria) {
@@ -153,7 +159,7 @@ export class EventRepository {
     };
   }
 
-  async update(id: string, data: Prisma.EventoUpdateInput): Promise<Evento> {
+  async update(id: string, data: Prisma.EventoUpdateInput) {
     return await prisma.evento.update({
       where: { id },
       data,

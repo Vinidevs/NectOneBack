@@ -3,7 +3,9 @@ import { EventController } from '../controllers/event.controller';
 import { authMiddleware } from '../middlewares/authMiddleware';
 import { ownershipMiddleware } from '../middlewares/ownershipMiddleware';
 import { organizerMiddleware } from '../middlewares/organizerMiddleware';
+import { InscricaoController } from '../controllers/inscricao.controller';
 
+const inscricaoController = new InscricaoController();
 const eventRouter = Router();
 const eventController = new EventController();
 
@@ -23,5 +25,8 @@ eventRouter.delete(
   ownershipMiddleware,
   eventController.delete,
 );
+
+eventRouter.post('/events/:id/register', authMiddleware, inscricaoController.register);
+eventRouter.delete('/events/:id/register', authMiddleware, inscricaoController.cancel);
 
 export default eventRouter;

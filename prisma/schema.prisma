@@ -7,6 +7,25 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum StatusInscricao {
+  CONFIRMADA
+  CANCELADA
+}
+
+model Inscricao {
+  id        String          @id @default(uuid())
+  eventoId  String
+  evento    Evento          @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  usuarioId String
+  usuario   User            @relation(fields: [usuarioId], references: [id])
+  status    StatusInscricao @default(CONFIRMADA)
+  createdAt DateTime        @default(now())
+
+  // Índice único para garantir que um utilizador não se inscreve duas vezes no mesmo evento
+  @@unique([eventoId, usuarioId])
+  @@map("inscricoes") // Opcional: define o nome da tabela no plural no banco de dados
+}
+
 model User {
   id        String   @id @default(uuid())
   name      String
@@ -18,6 +37,7 @@ model User {
   resetPasswordTokenHash String?
   resetPasswordExpiresAt DateTime?
   eventos Evento[]
+  inscricoes Inscricao[]
 }
 
 model Evento {
@@ -48,4 +68,5 @@ model Evento {
   updatedAt        DateTime  @updatedAt @map("updated_at")
 
   @@map("eventos")
+  inscricoes Inscricao[]
 }

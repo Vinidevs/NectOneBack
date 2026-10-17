@@ -23,16 +23,16 @@ export class InscricaoService {
 
     const inscricaoExistente = await this.inscricaoRepository.findByUserAndEvent(usuarioId, eventoId);
 
-    if (inscricaoExistente && inscricaoExistente.status === 'confirmada') {
+    if (inscricaoExistente && inscricaoExistente.status === 'CONFIRMADA') {
       throw new AppError('Você já está inscrito neste evento', 409);
     }
 
-    if (inscricaoExistente && inscricaoExistente.status === 'cancelada') {
+    if (inscricaoExistente && inscricaoExistente.status === 'CANCELADA') {
       if (evento.capacidade) {
         const count = await this.inscricaoRepository.countConfirmadas(eventoId);
         if (count >= evento.capacidade) throw new AppError('Evento lotado', 409);
       }
-      const reativada = await this.inscricaoRepository.updateStatus(inscricaoExistente.id, 'confirmada');
+      const reativada = await this.inscricaoRepository.updateStatus(inscricaoExistente.id, 'CONFIRMADA');
       this.sendConfirmationEmail(usuarioId, evento).catch(console.error);
       return reativada;
     }
@@ -49,10 +49,10 @@ export class InscricaoService {
 
   async cancel(usuarioId: string, eventoId: string) {
     const inscricao = await this.inscricaoRepository.findByUserAndEvent(usuarioId, eventoId);
-    if (!inscricao || inscricao.status !== 'confirmada') {
+    if (!inscricao || inscricao.status !== 'CONFIRMADA') {
       throw new AppError('Inscrição não encontrada', 404);
     }
-    return this.inscricaoRepository.updateStatus(inscricao.id, 'cancelada');
+    return this.inscricaoRepository.updateStatus(inscricao.id, 'CANCELADA');
   }
 
   async listParticipants(eventoId: string, page: number, pageSize: number) {
@@ -61,7 +61,6 @@ export class InscricaoService {
 
     const result = await this.inscricaoRepository.findParticipantsByEvent(eventoId, page, pageSize);
     
-    // Remove dados sensíveis do usuário, deixa só id, name e email
     const sanitizedData = result.data.map((i: any) => ({
       id: i.id,
       status: i.status,
@@ -79,7 +78,6 @@ export class InscricaoService {
   async listMyRegistrations(usuarioId: string, page: number, pageSize: number, status?: string) {
     const result = await this.inscricaoRepository.findByUser(usuarioId, page, pageSize, status);
     
-    // Sanitiza o evento para não vazar senha do organizador
     const sanitizedData = result.data.map((i: any) => ({
       id: i.id,
       status: i.status,

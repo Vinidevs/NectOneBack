@@ -4,36 +4,35 @@ import { Inscricao } from '@prisma/client';
 export class InscricaoRepository {
   async findByUserAndEvent(usuarioId: string, eventoId: string): Promise<Inscricao | null> {
     return prisma.inscricao.findUnique({
-      where: { usuarioId_eventoId: { usuarioId, eventoId } },
+      where: { eventoId_usuarioId: { usuarioId, eventoId } }, // <-- Corrigido aqui
     });
   }
 
   async countConfirmadas(eventoId: string): Promise<number> {
     return prisma.inscricao.count({
-      where: { eventoId, status: 'confirmada' },
+      where: { eventoId, status: 'CONFIRMADA' },
     });
   }
 
   async create(usuarioId: string, eventoId: string): Promise<Inscricao> {
     return prisma.inscricao.create({
-      data: { usuarioId, eventoId, status: 'confirmada' },
+      data: { usuarioId, eventoId, status: 'CONFIRMADA' },
     });
   }
 
-  async updateStatus(id: string, status: string): Promise<Inscricao> {
+  async updateStatus(id: string, status: 'CONFIRMADA' | 'CANCELADA'): Promise<Inscricao> {
     return prisma.inscricao.update({
       where: { id },
       data: { status },
     });
   }
 
-  // Lista inscritos de um evento com paginação (para o organizador)
   async findParticipantsByEvent(eventoId: string, page: number, pageSize: number) {
     const skip = (page - 1) * pageSize;
     
     const [inscricoes, total] = await Promise.all([
       prisma.inscricao.findMany({
-        where: { eventoId, status: 'confirmada' },
+        where: { eventoId, status: 'CONFIRMADA' },
         skip,
         take: pageSize,
         include: {
@@ -43,13 +42,12 @@ export class InscricaoRepository {
         },
         orderBy: { createdAt: 'desc' },
       }),
-      prisma.inscricao.count({ where: { eventoId, status: 'confirmada' } }),
+      prisma.inscricao.count({ where: { eventoId, status: 'CONFIRMADA' } }),
     ]);
 
     return { data: inscricoes, total, page, pageSize, totalPages: Math.ceil(total / pageSize) };
   }
 
-  // Lista inscrições do usuário logado (minhas inscrições)
   async findByUser(usuarioId: string, page: number, pageSize: number, status?: string) {
     const skip = (page - 1) * pageSize;
     const where: any = { usuarioId };

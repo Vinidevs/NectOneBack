@@ -13,24 +13,12 @@ eventRouter.post('/events', authMiddleware, organizerMiddleware, eventController
 eventRouter.get('/events', eventController.index);
 eventRouter.get('/events/mine', authMiddleware, eventController.mine);
 eventRouter.get('/events/:id', eventController.show);
-eventRouter.put(
-  '/events/:id',
-  authMiddleware,
-  ownershipMiddleware,
-  eventController.update,
-);
-eventRouter.delete(
-  '/events/:id',
-  authMiddleware,
-  ownershipMiddleware,
-  eventController.delete,
-);
+eventRouter.put('/events/:id', authMiddleware, ownershipMiddleware, eventController.update);
+eventRouter.delete('/events/:id', authMiddleware, ownershipMiddleware, eventController.delete);
 
-// NOVA ROTA DE INSCRIÇÃO
-eventRouter.post(
-  '/events/:id/register',
-  authMiddleware,
-  inscricaoController.register,
-);
+// Rotas de Inscrição
+eventRouter.post('/events/:id/register', authMiddleware, inscricaoController.register);
+eventRouter.delete('/events/:id/register', authMiddleware, inscricaoController.cancel);
+eventRouter.get('/events/:id/participants', authMiddleware, ownershipMiddleware, inscricaoController.participants);
 
 export default eventRouter;

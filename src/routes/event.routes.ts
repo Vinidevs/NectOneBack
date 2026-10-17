@@ -1,11 +1,13 @@
 import { Router } from 'express';
 import { EventController } from '../controllers/event.controller';
+import { InscricaoController } from '../controllers/inscricao.controller';
 import { authMiddleware } from '../middlewares/authMiddleware';
 import { ownershipMiddleware } from '../middlewares/ownershipMiddleware';
 import { organizerMiddleware } from '../middlewares/organizerMiddleware';
 
 const eventRouter = Router();
 const eventController = new EventController();
+const inscricaoController = new InscricaoController();
 
 eventRouter.post('/events', authMiddleware, organizerMiddleware, eventController.create);
 eventRouter.get('/events', eventController.index);
@@ -22,6 +24,13 @@ eventRouter.delete(
   authMiddleware,
   ownershipMiddleware,
   eventController.delete,
+);
+
+// NOVA ROTA DE INSCRIÇÃO
+eventRouter.post(
+  '/events/:id/register',
+  authMiddleware,
+  inscricaoController.register,
 );
 
 export default eventRouter;

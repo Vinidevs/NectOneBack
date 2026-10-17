@@ -18,6 +18,7 @@ model User {
   resetPasswordTokenHash String?
   resetPasswordExpiresAt DateTime?
   eventos Evento[]
+  inscricoes Inscricao[]
 }
 
 model Evento {
@@ -46,6 +47,24 @@ model Evento {
 
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
+  inscricoes       Inscricao[]
 
   @@map("eventos")
+}
+
+model Inscricao {
+  id          String   @id @default(uuid())
+  status      String   @default("confirmada") // "confirmada" ou "cancelada"
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  usuarioId   String   @map("usuario_id")
+  usuario     User     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  eventoId    String   @map("evento_id")
+  evento      Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+
+  // Um usuário só pode ter UMA inscrição no mesmo evento
+  @@unique([usuarioId, eventoId])
+  @@map("inscricoes")
 }

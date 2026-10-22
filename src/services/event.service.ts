@@ -84,6 +84,7 @@ export class EventService {
   /**
    * `usuarioId` vem do optionalAuthMiddleware: com alguém logado, a resposta diz
    * se essa pessoa já está inscrita, para o botão do detalhe saber o que mostrar.
+   * O dono abrindo o próprio evento (página de gestão, edição) não conta visualização.
    */
   async getEventById(id: string, usuarioId?: string) {
     const event = await this.eventRepository.findById(id);
@@ -91,7 +92,9 @@ export class EventService {
       throw new AppError('Evento não encontrado', 404);
     }
 
-    await this.eventRepository.incrementViews(id);
+    if (event.organizadorId !== usuarioId) {
+      await this.eventRepository.incrementViews(id);
+    }
 
     const [updated, inscritos, minhaInscricao] = await Promise.all([
       this.eventRepository.findById(id),

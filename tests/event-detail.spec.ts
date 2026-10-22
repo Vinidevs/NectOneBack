@@ -1,6 +1,7 @@
 import request from 'supertest';
 import { app } from '../src/app';
 import { prisma } from '../src/config/prisma';
+import { generateToken } from '../src/utils/jwt';
 
 describe('GET /events/:id — Detalhe do evento', () => {
   let userId: string;
@@ -68,6 +69,17 @@ describe('GET /events/:id — Detalhe do evento', () => {
 
     const after = await prisma.evento.findUnique({ where: { id: eventId } });
     expect(after?.contadorVisualizacoes).toBe(viewsBefore + 2);
+  });
+
+  it('não conta visualização quando quem abre é o próprio organizador', async () => {
+    const token = generateToken({ id: userId, role: 'organizador' });
+    const before = await prisma.evento.findUnique({ where: { id: eventId } });
+
+    const res = await request(app).get(`/events/${eventId}`).set('Authorization', `Bearer ${token}`);
+
+    const after = await prisma.evento.findUnique({ where: { id: eventId } });
+    expect(res.status).toBe(200);
+    expect(after?.contadorVisualizacoes).toBe(before?.contadorVisualizacoes);
   });
 
   it('deve retornar 404 quando o evento não existir', async () => {

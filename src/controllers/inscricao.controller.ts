@@ -1,65 +1,68 @@
-import { Request, Response } from 'express';
+import { Request, Response, NextFunction } from 'express';
+import { z } from 'zod';
 import { InscricaoService } from '../services/inscricao.service';
-import { registerInscricaoSchema } from '../validators/inscricao.validator';
+import { AppError } from '../errors/AppError';
+import {
+  eventoIdParamSchema,
+  minhasInscricoesQuerySchema,
+  participantesQuerySchema,
+} from '../validators/inscricao.validator';
 
 const inscricaoService = new InscricaoService();
 
+function validar<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
+  const result = schema.safeParse(input);
+  if (!result.success) {
+    throw new AppError('Erro de validação', 400, result.error.flatten().fieldErrors);
+  }
+  return result.data;
+}
+
+function usuarioLogado(req: Request): string {
+  const usuarioId = req.user?.id;
+  if (!usuarioId) throw new AppError('Utilizador não autenticado', 401);
+  return usuarioId;
+}
+
 export class InscricaoController {
-  async register(req: Request, res: Response): Promise<Response> {
+  async register(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { id } = req.params;
-      const validationResult = registerInscricaoSchema.safeParse({ id });
-      
-      if (!validationResult.success) {
-        return res.status(400).json({ 
-          message: 'Parâmetros inválidos.', 
-          issues: validationResult.error.format() 
-        });
-      }
-
-      // O authMiddleware já garante o 401, mas fazemos um double-check
-      const usuarioId = req.user?.id || (req as any).userId;
-      if (!usuarioId) {
-        return res.status(401).json({ message: 'Utilizador não autenticado.' });
-      }
-
-      const inscricao = await inscricaoService.inscrever(validationResult.data.id, usuarioId);
-
-      // 201: Inscrição criada com sucesso
-      return res.status(201).json(inscricao);
-    } catch (error: any) {
-      const status = error.statusCode || 500;
-      return res.status(status).json({ message: error.message || 'Erro interno ao realizar inscrição.' });
+      const { id } = validar(eventoIdParamSchema, req.params);
+      const inscricao = await inscricaoService.inscrever(id, usuarioLogado(req));
+      res.status(201).json(inscricao);
+    } catch (error) {
+      next(error);
     }
   }
 
-  async cancel(req: Request, res: Response): Promise<Response> {
+  async cancel(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { id } = req.params;
-      
-      // Podemos reutilizar o mesmo schema de validação do POST, pois só valida se o ID é um UUID
-      const validationResult = registerInscricaoSchema.safeParse({ id });
-      
-      if (!validationResult.success) {
-        return res.status(400).json({ 
-          message: 'Parâmetros inválidos.', 
-          issues: validationResult.error.format() 
-        });
-      }
+      const { id } = validar(eventoIdParamSchema, req.params);
+      await inscricaoService.cancelar(id, usuarioLogado(req));
+      res.status(204).send();
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      // O authMiddleware garante o 401
-      const usuarioId = req.user?.id || (req as any).userId;
-      if (!usuarioId) {
-        return res.status(401).json({ message: 'Utilizador não autenticado.' });
-      }
+  async participants(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = validar(eventoIdParamSchema, req.params);
+      const { page, pageSize } = validar(participantesQuerySchema, req.query);
+      const result = await inscricaoService.listarParticipantes(id, page, pageSize);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
 
-      await inscricaoService.cancelar(validationResult.data.id, usuarioId);
-
-      // 204: Sucesso, sem conteúdo no corpo da resposta
-      return res.status(204).send();
-    } catch (error: any) {
-      const status = error.statusCode || 500;
-      return res.status(status).json({ message: error.message || 'Erro interno ao cancelar inscrição.' });
+  async mine(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const filtros = validar(minhasInscricoesQuerySchema, req.query);
+      const result = await inscricaoService.listarMinhasInscricoes(usuarioLogado(req), filtros);
+      res.status(200).json(result);
+    } catch (error) {
+      next(error);
     }
   }
 }

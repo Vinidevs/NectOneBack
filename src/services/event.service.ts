@@ -1,4 +1,5 @@
 import { EventRepository } from '../repositories/event.repository';
+import { InscricaoRepository } from '../repositories/inscricao.repository';
 import { AppError } from '../errors/AppError';
 
 export interface CreateEventDTO {
@@ -33,7 +34,7 @@ export interface ListEventsDTO {
  * `preco` é Decimal no Prisma, que serializa como string no JSON. A API expõe
  * número para o front não precisar converter em todo lugar que lê o valor.
  */
-function serializeEvento<T extends { preco?: unknown } | null>(evento: T) {
+export function serializeEvento<T extends { preco?: unknown } | null>(evento: T) {
   if (!evento) return evento;
 
   const preco = (evento as { preco?: unknown }).preco;
@@ -45,9 +46,11 @@ function serializeEvento<T extends { preco?: unknown } | null>(evento: T) {
 
 export class EventService {
   private eventRepository: EventRepository;
+  private inscricaoRepository: InscricaoRepository;
 
   constructor() {
     this.eventRepository = new EventRepository();
+    this.inscricaoRepository = new InscricaoRepository();
   }
 
   async createEvent(data: CreateEventDTO) {
@@ -78,7 +81,11 @@ export class EventService {
     return serializeEvento(evento);
   }
 
-  async getEventById(id: string) {
+  /**
+   * `usuarioId` vem do optionalAuthMiddleware: com alguém logado, a resposta diz
+   * se essa pessoa já está inscrita, para o botão do detalhe saber o que mostrar.
+   */
+  async getEventById(id: string, usuarioId?: string) {
     const event = await this.eventRepository.findById(id);
     if (!event) {
       throw new AppError('Evento não encontrado', 404);
@@ -86,8 +93,19 @@ export class EventService {
 
     await this.eventRepository.incrementViews(id);
 
-    const updated = await this.eventRepository.findById(id);
-    return serializeEvento(updated!);
+    const [updated, inscritos, minhaInscricao] = await Promise.all([
+      this.eventRepository.findById(id),
+      this.inscricaoRepository.countConfirmadas(id),
+      usuarioId ? this.inscricaoRepository.findByEventoEUsuario(id, usuarioId) : null,
+    ]);
+
+    return {
+      ...serializeEvento(updated!),
+      inscritos,
+      vagasRestantes:
+        event.capacidade === null ? null : Math.max(event.capacidade - inscritos, 0),
+      isRegistered: minhaInscricao?.status === 'CONFIRMADA',
+    };
   }
 
   async listEvents(filters: ListEventsDTO = {}) {

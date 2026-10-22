@@ -5,6 +5,7 @@ import { AppError } from '../errors/AppError';
 import { RegisterInput, LoginInput, ResetPasswordInput } from '../validators/userValidator';
 import { generateToken } from '../utils/jwt';
 import { sendMail } from '../config/mailer';
+import { emailLayout, escapeHtml } from '../utils/emailLayout';
 
 export class UserService {
   private userRepository: UserRepository;
@@ -98,8 +99,13 @@ export class UserService {
 
     await sendMail({
       to: user.email,
-      subject: 'Recuperação de Palavra-passe - NectOne',
-      html: `<p>Aceda ao link para redefinir a palavra-passe:</p><a href="${resetLink}">Redefinir Palavra-passe</a><p>Este link expira em 1 hora.</p>`,
+      subject: 'Recuperação de senha - NectOne',
+      html: emailLayout({
+        titulo: 'Redefinir sua senha',
+        conteudo: `<p style="margin:0">Olá, ${escapeHtml(user.name)}! Recebemos um pedido para redefinir a senha da sua conta. Clique no botão abaixo para criar uma nova.</p>`,
+        botao: { texto: 'Redefinir senha', href: resetLink },
+        rodape: 'Este link expira em 1 hora. Se você não pediu a redefinição, ignore este e-mail: sua senha continua a mesma.',
+      }),
     });
 
     return genericMsg;

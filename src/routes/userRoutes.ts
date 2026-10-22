@@ -1,9 +1,11 @@
 import { Router } from 'express';
 import { UserController } from '../controllers/UserController';
+import { InscricaoController } from '../controllers/inscricao.controller';
 import { authMiddleware } from '../middlewares/authMiddleware';
 
 const userRoutes = Router();
 const userController = new UserController();
+const inscricaoController = new InscricaoController();
 
 userRoutes.post('/auth/register', async (req, res, next) => {
   try {
@@ -44,5 +46,7 @@ userRoutes.post('/auth/reset-password', async (req, res, next) => {
     next(err);
   }
 });
+
+userRoutes.get('/users/me/registrations', authMiddleware, inscricaoController.mine);
 
 export { userRoutes };

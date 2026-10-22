@@ -17,13 +17,14 @@ model Inscricao {
   eventoId  String
   evento    Evento          @relation(fields: [eventoId], references: [id], onDelete: Cascade)
   usuarioId String
-  usuario   User            @relation(fields: [usuarioId], references: [id])
+  usuario   User            @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
   status    StatusInscricao @default(CONFIRMADA)
   createdAt DateTime        @default(now())
 
-  // Índice único para garantir que um utilizador não se inscreve duas vezes no mesmo evento
+  // O banco garante que ninguém se inscreve duas vezes no mesmo evento. Cancelar
+  // não apaga o registro, só muda o status, então reinscrever reativa a linha.
   @@unique([eventoId, usuarioId])
-  @@map("inscricoes") // Opcional: define o nome da tabela no plural no banco de dados
+  @@map("inscricoes")
 }
 
 model User {
@@ -66,7 +67,7 @@ model Evento {
 
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
+  inscricoes       Inscricao[]
 
   @@map("eventos")
-  inscricoes Inscricao[]
 }

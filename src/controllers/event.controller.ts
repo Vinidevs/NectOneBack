@@ -36,7 +36,7 @@ export class EventController {
     try {
       const { id } = req.params;
       const eventId = Array.isArray(id) ? id[0] : id;
-      const event = await eventService.getEventById(eventId);
+      const event = await eventService.getEventById(eventId, req.user?.id);
       res.status(200).json(event);
     } catch (error) {
       next(error);

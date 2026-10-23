@@ -39,6 +39,8 @@ model User {
   resetPasswordExpiresAt DateTime?
   eventos Evento[]
   inscricoes Inscricao[]
+  comunidadesCriadas     Comunidade[]         @relation("OrganizadorComunidade")
+  comunidadesSeguidas    ComunidadeSeguidor[]
 }
 
 model Evento {
@@ -65,9 +67,46 @@ model Evento {
   organizadorId    String    @map("organizador_id")
   organizador      User      @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
 
+  comunidadeId          String?   @map("comunidade_id")
+  comunidade            Comunidade? @relation(fields: [comunidadeId], references: [id], onDelete: SetNull)
+
   createdAt        DateTime  @default(now()) @map("created_at")
   updatedAt        DateTime  @updatedAt @map("updated_at")
   inscricoes       Inscricao[]
 
   @@map("eventos")
+}
+
+model Comunidade {
+  id            String   @id @default(uuid())
+  nome          String
+  descricao     String   @db.Text
+  imagem        String?
+  
+  organizadorId String   @map("organizador_id")
+  organizador   User     @relation("OrganizadorComunidade", fields: [organizadorId], references: [id], onDelete: Cascade)
+
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  eventos       Evento[]
+  seguidores    ComunidadeSeguidor[]
+
+  @@map("comunidades")
+}
+
+model ComunidadeSeguidor {
+  id           String     @id @default(uuid())
+  
+  comunidadeId String     @map("comunidade_id")
+  comunidade   Comunidade @relation(fields: [comunidadeId], references: [id], onDelete: Cascade)
+  
+  usuarioId    String     @map("usuario_id")
+  usuario      User       @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  
+  createdAt    DateTime   @default(now()) @map("created_at")
+
+  // Índice único para impedir que o utilizador siga a mesma comunidade mais de uma vez
+  @@unique([comunidadeId, usuarioId])
+  @@map("comunidade_seguidores")
 }

@@ -15,18 +15,16 @@ interface FindAllEventsParams {
   status?: string;
 }
 
+const organizadorPublico = { select: { id: true, name: true, email: true } } as const;
+const comunidadePublica = { select: { id: true, nome: true } } as const; // <-- Adicionado
+
 export class EventRepository {
   async create(data: Prisma.EventoCreateInput) {
     return await prisma.evento.create({
       data,
       include: {
-        organizador: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
+        organizador: organizadorPublico,
+        comunidade: comunidadePublica, // <-- Adicionado
       },
     });
   }
@@ -35,13 +33,8 @@ export class EventRepository {
     return await prisma.evento.findUnique({
       where: { id },
       include: {
-        organizador: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
+        organizador: organizadorPublico,
+        comunidade: comunidadePublica, // <-- Adicionado
       },
     });
   }
@@ -137,13 +130,8 @@ export class EventRepository {
         take,
         where,
         include: {
-          organizador: {
-            select: {
-              id: true,
-              name: true,
-              email: true,
-            },
-          },
+          organizador: organizadorPublico,
+          comunidade: comunidadePublica, // <-- Adicionado
         },
         orderBy: { dataHora: 'asc' },
       }),
@@ -164,13 +152,8 @@ export class EventRepository {
       where: { id },
       data,
       include: {
-        organizador: {
-          select: {
-            id: true,
-            name: true,
-            email: true,
-          },
-        },
+        organizador: organizadorPublico,
+        comunidade: comunidadePublica, // <-- Adicionado
       },
     });
   }

@@ -15,6 +15,7 @@ const eventoBaseSchema = z.object({
   preco: z.number().nonnegative('O preço não pode ser negativo.').optional(),
   tags: z.array(z.string().min(1)).max(10, 'No máximo 10 tags.').optional(),
   status: z.enum(EVENT_STATUS).optional(),
+  comunidadeId: z.string().uuid('ID da comunidade inválido').nullable().optional(), // <-- AQUI
 });
 
 /** Evento gratuito não pode ter preço maior que zero. Vale na criação e na edição. */
@@ -28,8 +29,6 @@ const ERRO_GRATUITO = {
 
 export const createEventSchema = eventoBaseSchema
   .refine(gratuitoSemPreco, ERRO_GRATUITO)
-  // Na criação dá para exigir o par completo: quem marca "pago" tem que informar
-  // o valor. Na edição não dá, porque o preço pode já estar salvo no registro.
   .refine((data) => data.gratuito !== false || data.preco !== undefined, {
     message: 'Informe o preço ou marque o evento como gratuito.',
     path: ['preco'],

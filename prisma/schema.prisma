@@ -21,53 +21,84 @@ model Inscricao {
   status    StatusInscricao @default(CONFIRMADA)
   createdAt DateTime        @default(now())
 
-  // O banco garante que ninguém se inscreve duas vezes no mesmo evento. Cancelar
-  // não apaga o registro, só muda o status, então reinscrever reativa a linha.
   @@unique([eventoId, usuarioId])
   @@map("inscricoes")
 }
 
 model User {
-  id        String   @id @default(uuid())
-  name      String
-  email     String   @unique
-  password  String
-  role      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id                     String    @id @default(uuid())
+  name                   String
+  email                  String    @unique
+  password               String
+  role                   String
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
   resetPasswordTokenHash String?
   resetPasswordExpiresAt DateTime?
-  eventos Evento[]
+
+  eventos    Evento[]
   inscricoes Inscricao[]
+
+  // Relações com Comunidades (adicionadas)
+  comunidadesCriadas  Comunidade[]
+  comunidadesSeguidas SeguidorComunidade[]
 }
 
 model Evento {
-  id               String    @id @default(uuid())
-  titulo           String
-  descricao        String    @db.Text
-  categoria        String
-  dataHora         DateTime  @map("data_hora")
-  // `local` é a cidade/UF (usada nos filtros da listagem); `endereco` é o
-  // logradouro completo, exibido só no detalhe do evento.
-  local            String
-  endereco         String?
-  capacidade       Int?
-  imagemCapa       String?   @map("imagem_capa")
-  gratuito         Boolean   @default(false)
-  // Decimal no banco para não perder centavo; a API devolve número (ver
-  // serializeEvento em src/services/event.service.ts).
-  preco            Decimal?  @db.Decimal(10, 2)
-  tags             String[]  @default([])
-  // published | draft — rascunho não aparece na listagem pública.
-  status           String    @default("published")
-  contadorVisualizacoes Int  @default(0) @map("contador_visualizacoes")
+  id                    String   @id @default(uuid())
+  titulo                String
+  descricao             String   @db.Text
+  categoria             String
+  dataHora              DateTime @map("data_hora")
+  local                 String
+  endereco              String?
+  capacidade            Int?
+  imagemCapa            String?  @map("imagem_capa")
+  gratuito              Boolean  @default(false)
+  preco                 Decimal? @db.Decimal(10, 2)
+  tags                  String[] @default([])
+  status                String   @default("published")
+  contadorVisualizacoes Int      @default(0) @map("contador_visualizacoes")
 
-  organizadorId    String    @map("organizador_id")
-  organizador      User      @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
+  organizadorId String @map("organizador_id")
+  organizador   User   @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
 
-  createdAt        DateTime  @default(now()) @map("created_at")
-  updatedAt        DateTime  @updatedAt @map("updated_at")
-  inscricoes       Inscricao[]
+  // Relação com Comunidade (adicionada)
+  comunidadeId String?     @map("comunidade_id")
+  comunidade   Comunidade? @relation(fields: [comunidadeId], references: [id], onDelete: SetNull)
+
+  createdAt  DateTime    @default(now()) @map("created_at")
+  updatedAt  DateTime    @updatedAt @map("updated_at")
+  inscricoes Inscricao[]
 
   @@map("eventos")
+}
+
+model Comunidade {
+  id            String  @id @default(uuid())
+  nome          String
+  descricao     String? @db.Text
+  organizadorId String  @map("organizador_id")
+  organizador   User    @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
+
+  eventos    Evento[]
+  seguidores SeguidorComunidade[]
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("comunidades")
+}
+
+model SeguidorComunidade {
+  id           String     @id @default(uuid())
+  comunidadeId String     @map("comunidade_id")
+  comunidade   Comunidade @relation(fields: [comunidadeId], references: [id], onDelete: Cascade)
+  usuarioId    String     @map("usuario_id")
+  usuario      User       @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([comunidadeId, usuarioId])
+  @@map("seguidores_comunidades")
 }

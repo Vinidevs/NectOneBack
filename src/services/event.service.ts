@@ -1,6 +1,7 @@
 import { EventRepository } from '../repositories/event.repository';
 import { InscricaoRepository } from '../repositories/inscricao.repository';
 import { AppError } from '../errors/AppError';
+import { prisma } from '../config/prisma';
 
 export interface CreateEventDTO {
   titulo: string;
@@ -15,6 +16,7 @@ export interface CreateEventDTO {
   preco?: number;
   tags?: string[];
   status?: string;
+  comunidadeId?: string | null; // <-- Adicionado aqui
   organizadorId: string;
 }
 
@@ -58,6 +60,16 @@ export class EventService {
       throw new AppError('Campos obrigatórios ausentes', 400);
     }
 
+    if (data.comunidadeId) {
+      const comunidade = await prisma.comunidade.findUnique({ where: { id: data.comunidadeId } });
+      if (!comunidade) {
+        throw new AppError('Erro de validação', 400, { comunidadeId: ['Comunidade não encontrada'] });
+      }
+      if (comunidade.organizadorId !== data.organizadorId) {
+        throw new AppError('Sem permissão para usar esta comunidade', 403);
+      }
+    }
+
     const gratuito = data.gratuito ?? false;
 
     const evento = await this.eventRepository.create({
@@ -73,6 +85,7 @@ export class EventService {
       preco: gratuito ? null : data.preco,
       tags: data.tags ?? [],
       status: data.status ?? 'published',
+      comunidade: data.comunidadeId ? { connect: { id: data.comunidadeId } } : undefined, // <-- Adicionado aqui
       organizador: {
         connect: { id: data.organizadorId },
       },
@@ -170,6 +183,15 @@ export class EventService {
     if (data.imagemCapa !== undefined) updateData.imagemCapa = data.imagemCapa;
     if (data.tags !== undefined) updateData.tags = data.tags;
     if (data.status !== undefined) updateData.status = data.status;
+
+    if (data.comunidadeId !== undefined) {
+      if (data.comunidadeId) {
+        const comunidade = await prisma.comunidade.findUnique({ where: { id: data.comunidadeId } });
+        if (!comunidade) throw new AppError('Erro de validação', 400, { comunidadeId: ['Comunidade não encontrada'] });
+        if (comunidade.organizadorId !== event.organizadorId) throw new AppError('Sem permissão para usar esta comunidade', 403);
+      }
+      updateData.comunidadeId = data.comunidadeId;
+    }
 
     // Virar gratuito zera o preço; o par anda junto para o registro não ficar
     // com "gratuito = true" e um valor antigo pendurado.

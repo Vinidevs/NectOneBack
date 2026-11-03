@@ -10,7 +10,7 @@ const eventoBaseSchema = z.object({
   local: z.string().min(3, 'O local é obrigatório.'),
   endereco: z.string().min(3, 'O endereço deve ter pelo menos 3 caracteres.').optional(),
   capacidade: z.number().int().positive().optional(),
-  imagemCapa: z.string().url('A imagem de capa deve ser um URL válido.').optional(),
+  imagemCapa: z.string().url('A imagem de capa deve ser um URL válido.').nullable().optional(),
   gratuito: z.boolean().optional(),
   preco: z.number().nonnegative('O preço não pode ser negativo.').optional(),
   tags: z.array(z.string().min(1)).max(10, 'No máximo 10 tags.').optional(),

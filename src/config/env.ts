@@ -6,6 +6,8 @@ const envSchema = z.object({
   PORT: z.coerce.number().default(3333),
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   CORS_ORIGIN: z.string().min(1),
+  /** Endereço público da API, usado nos links das imagens enviadas. Sem ele, usa o host da requisição. */
+  PUBLIC_URL: z.string().url().optional(),
   JWT_SECRET: z.string().min(1),
   JWT_EXPIRES_IN: z.string().default('7d'),
   SMTP_HOST: z.string().min(1),

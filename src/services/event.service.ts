@@ -11,7 +11,7 @@ export interface CreateEventDTO {
   local: string;
   endereco?: string;
   capacidade?: number;
-  imagemCapa?: string;
+  imagemCapa?: string | null;
   gratuito?: boolean;
   preco?: number;
   tags?: string[];

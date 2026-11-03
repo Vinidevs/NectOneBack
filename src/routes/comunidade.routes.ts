@@ -7,6 +7,7 @@ const router = Router();
 const controller = new ComunidadeController();
 
 router.post('/communities', authMiddleware, organizerMiddleware, controller.create);
+router.get('/communities', optionalAuthMiddleware, controller.list);
 router.get('/communities/mine', authMiddleware, controller.mine);
 router.get('/communities/:id', optionalAuthMiddleware, controller.show);
 router.put('/communities/:id', authMiddleware, controller.update);

@@ -16,7 +16,7 @@ interface FindAllEventsParams {
 }
 
 const organizadorPublico = { select: { id: true, name: true, email: true } } as const;
-const comunidadePublica = { select: { id: true, nome: true } } as const; // <-- Adicionado
+const comunidadePublica = { select: { id: true, nome: true } } as const;
 
 export class EventRepository {
   async create(data: Prisma.EventoCreateInput) {
@@ -24,7 +24,7 @@ export class EventRepository {
       data,
       include: {
         organizador: organizadorPublico,
-        comunidade: comunidadePublica, // <-- Adicionado
+        comunidade: comunidadePublica,
       },
     });
   }
@@ -34,7 +34,7 @@ export class EventRepository {
       where: { id },
       include: {
         organizador: organizadorPublico,
-        comunidade: comunidadePublica, // <-- Adicionado
+        comunidade: comunidadePublica,
       },
     });
   }
@@ -131,7 +131,7 @@ export class EventRepository {
         where,
         include: {
           organizador: organizadorPublico,
-          comunidade: comunidadePublica, // <-- Adicionado
+          comunidade: comunidadePublica,
         },
         orderBy: { dataHora: 'asc' },
       }),
@@ -153,7 +153,7 @@ export class EventRepository {
       data,
       include: {
         organizador: organizadorPublico,
-        comunidade: comunidadePublica, // <-- Adicionado
+        comunidade: comunidadePublica,
       },
     });
   }

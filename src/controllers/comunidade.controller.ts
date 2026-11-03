@@ -5,7 +5,9 @@ import { AppError } from '../errors/AppError';
 import {
   comunidadeIdParamSchema,
   paginacaoQuerySchema,
+  listComunidadesQuerySchema,
   createComunidadeSchema,
+  updateComunidadeSchema,
 } from '../validators/comunidade.validator';
 
 const service = new ComunidadeService();
@@ -31,6 +33,14 @@ export class ComunidadeController {
     } catch (error) { next(error); }
   }
 
+  async list(req: Request, res: Response, next: NextFunction) {
+    try {
+      const { page, pageSize, search } = validar(listComunidadesQuerySchema, req.query);
+      const result = await service.list(page, pageSize, search || undefined, req.user?.id);
+      res.status(200).json(result);
+    } catch (error) { next(error); }
+  }
+
   async show(req: Request, res: Response, next: NextFunction) {
     try {
       const { id } = validar(comunidadeIdParamSchema, req.params);
@@ -42,7 +52,7 @@ export class ComunidadeController {
   async update(req: Request, res: Response, next: NextFunction) {
     try {
       const { id } = validar(comunidadeIdParamSchema, req.params);
-      const data = validar(createComunidadeSchema.partial(), req.body);
+      const data = validar(updateComunidadeSchema, req.body);
       const result = await service.update(id, usuarioLogado(req), data);
       res.status(200).json(result);
     } catch (error) { next(error); }

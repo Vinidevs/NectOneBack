@@ -21,6 +21,8 @@ model Inscricao {
   status    StatusInscricao @default(CONFIRMADA)
   createdAt DateTime        @default(now())
 
+  // O banco garante que ninguém se inscreve duas vezes no mesmo evento. Cancelar
+  // não apaga o registro, só muda o status, então reinscrever reativa a linha.
   @@unique([eventoId, usuarioId])
   @@map("inscricoes")
 }
@@ -39,9 +41,8 @@ model User {
   eventos    Evento[]
   inscricoes Inscricao[]
 
-  // Relações com Comunidades (adicionadas)
   comunidadesCriadas  Comunidade[]
-  comunidadesSeguidas SeguidorComunidade[]
+  comunidadesSeguidas ComunidadeSeguidor[]
 }
 
 model Evento {
@@ -50,20 +51,25 @@ model Evento {
   descricao             String   @db.Text
   categoria             String
   dataHora              DateTime @map("data_hora")
+  // `local` é a cidade/UF (usada nos filtros da listagem); `endereco` é o
+  // logradouro completo, exibido só no detalhe do evento.
   local                 String
   endereco              String?
   capacidade            Int?
   imagemCapa            String?  @map("imagem_capa")
   gratuito              Boolean  @default(false)
+  // Decimal no banco para não perder centavo; a API devolve número (ver
+  // serializeEvento em src/services/event.service.ts).
   preco                 Decimal? @db.Decimal(10, 2)
   tags                  String[] @default([])
+  // published | draft — rascunho não aparece na listagem pública.
   status                String   @default("published")
   contadorVisualizacoes Int      @default(0) @map("contador_visualizacoes")
 
   organizadorId String @map("organizador_id")
   organizador   User   @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
 
-  // Relação com Comunidade (adicionada)
+  // Excluir a comunidade só desvincula o evento (SetNull), nunca apaga.
   comunidadeId String?     @map("comunidade_id")
   comunidade   Comunidade? @relation(fields: [comunidadeId], references: [id], onDelete: SetNull)
 
@@ -77,12 +83,13 @@ model Evento {
 model Comunidade {
   id            String  @id @default(uuid())
   nome          String
-  descricao     String? @db.Text
+  descricao     String  @db.Text
+  imagem        String?
   organizadorId String  @map("organizador_id")
   organizador   User    @relation(fields: [organizadorId], references: [id], onDelete: Cascade)
 
   eventos    Evento[]
-  seguidores SeguidorComunidade[]
+  seguidores ComunidadeSeguidor[]
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -90,7 +97,7 @@ model Comunidade {
   @@map("comunidades")
 }
 
-model SeguidorComunidade {
+model ComunidadeSeguidor {
   id           String     @id @default(uuid())
   comunidadeId String     @map("comunidade_id")
   comunidade   Comunidade @relation(fields: [comunidadeId], references: [id], onDelete: Cascade)
@@ -99,6 +106,7 @@ model SeguidorComunidade {
 
   createdAt DateTime @default(now()) @map("created_at")
 
+  // Ninguém segue a mesma comunidade duas vezes.
   @@unique([comunidadeId, usuarioId])
-  @@map("seguidores_comunidades")
+  @@map("comunidade_seguidores")
 }

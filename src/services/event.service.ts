@@ -1,7 +1,7 @@
 import { EventRepository } from '../repositories/event.repository';
 import { InscricaoRepository } from '../repositories/inscricao.repository';
 import { AppError } from '../errors/AppError';
-import { prisma } from '../config/prisma';
+import { ComunidadeRepository } from '../repositories/comunidade.repository';
 
 export interface CreateEventDTO {
   titulo: string;
@@ -16,7 +16,7 @@ export interface CreateEventDTO {
   preco?: number;
   tags?: string[];
   status?: string;
-  comunidadeId?: string | null; // <-- Adicionado aqui
+  comunidadeId?: string | null;
   organizadorId: string;
 }
 
@@ -61,13 +61,7 @@ export class EventService {
     }
 
     if (data.comunidadeId) {
-      const comunidade = await prisma.comunidade.findUnique({ where: { id: data.comunidadeId } });
-      if (!comunidade) {
-        throw new AppError('Erro de validação', 400, { comunidadeId: ['Comunidade não encontrada'] });
-      }
-      if (comunidade.organizadorId !== data.organizadorId) {
-        throw new AppError('Sem permissão para usar esta comunidade', 403);
-      }
+      await this.assertComunidadeDoOrganizador(data.comunidadeId, data.organizadorId);
     }
 
     const gratuito = data.gratuito ?? false;
@@ -85,7 +79,7 @@ export class EventService {
       preco: gratuito ? null : data.preco,
       tags: data.tags ?? [],
       status: data.status ?? 'published',
-      comunidade: data.comunidadeId ? { connect: { id: data.comunidadeId } } : undefined, // <-- Adicionado aqui
+      comunidade: data.comunidadeId ? { connect: { id: data.comunidadeId } } : undefined,
       organizador: {
         connect: { id: data.organizadorId },
       },
@@ -186,10 +180,9 @@ export class EventService {
 
     if (data.comunidadeId !== undefined) {
       if (data.comunidadeId) {
-        const comunidade = await prisma.comunidade.findUnique({ where: { id: data.comunidadeId } });
-        if (!comunidade) throw new AppError('Erro de validação', 400, { comunidadeId: ['Comunidade não encontrada'] });
-        if (comunidade.organizadorId !== event.organizadorId) throw new AppError('Sem permissão para usar esta comunidade', 403);
+        await this.assertComunidadeDoOrganizador(data.comunidadeId, event.organizadorId);
       }
+      // null desvincula o evento da comunidade.
       updateData.comunidadeId = data.comunidadeId;
     }
 
@@ -214,5 +207,16 @@ export class EventService {
     }
 
     await this.eventRepository.delete(id);
+  }
+
+  /** Comunidade inexistente é erro de campo (400); de outro organizador, 403. */
+  private async assertComunidadeDoOrganizador(comunidadeId: string, organizadorId: string) {
+    const comunidade = await new ComunidadeRepository().findById(comunidadeId);
+    if (!comunidade) {
+      throw new AppError('Erro de validação', 400, { comunidadeId: ['Comunidade não encontrada'] });
+    }
+    if (comunidade.organizadorId !== organizadorId) {
+      throw new AppError('Você não é o organizador desta comunidade', 403);
+    }
   }
 }

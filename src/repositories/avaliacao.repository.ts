@@ -29,6 +29,16 @@ export class AvaliacaoRepository {
     return new Map(avaliacoes.map((a) => [a.eventoId, { nota: a.nota, comentario: a.comentario }]));
   }
 
+  /** Quais pares evento+usuário já têm avaliação, como chaves "eventoId:usuarioId". */
+  async findPares(pares: { eventoId: string; usuarioId: string }[]) {
+    if (pares.length === 0) return new Set<string>();
+    const avaliacoes = await prisma.avaliacao.findMany({
+      where: { OR: pares },
+      select: { eventoId: true, usuarioId: true },
+    });
+    return new Set(avaliacoes.map((a) => `${a.eventoId}:${a.usuarioId}`));
+  }
+
   async upsert(eventoId: string, usuarioId: string, nota: number, comentario: string | null) {
     return prisma.avaliacao.upsert({
       where: { eventoId_usuarioId: { eventoId, usuarioId } },

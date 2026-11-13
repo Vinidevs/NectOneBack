@@ -1,5 +1,6 @@
 import { InscricaoRepository } from '../repositories/inscricao.repository';
 import { NotificacaoService } from './notificacao.service';
+import { AvaliacaoRepository } from '../repositories/avaliacao.repository';
 import { sendMail } from '../config/mailer';
 import { env } from '../config/env';
 import { emailDetalhe, emailLayout, escapeHtml } from '../utils/emailLayout';
@@ -28,6 +29,7 @@ const horaAviso = new Intl.DateTimeFormat('pt-BR', {
 export class AgendadorService {
   private inscricaoRepository = new InscricaoRepository();
   private notificacaoService = new NotificacaoService();
+  private avaliacaoRepository = new AvaliacaoRepository();
 
   /** Lembrete por e-mail + notificação para eventos das próximas 24 horas. */
   async enviarLembretes(agora = new Date()) {
@@ -88,7 +90,13 @@ export class AgendadorService {
       LOTE,
     );
 
+    // Quem já avaliou (pelo detalhe do evento, antes do convite) não recebe o pedido.
+    const jaAvaliaram = await this.avaliacaoRepository.findPares(
+      inscricoes.map((i) => ({ eventoId: i.evento.id, usuarioId: i.usuarioId })),
+    );
+
     for (const inscricao of inscricoes) {
+      if (jaAvaliaram.has(`${inscricao.evento.id}:${inscricao.usuarioId}`)) continue;
       await this.notificacaoService.notificar([inscricao.usuarioId], {
         tipo: 'avaliar_evento',
         titulo: 'Como foi o evento?',

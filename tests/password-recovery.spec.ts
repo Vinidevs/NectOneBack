@@ -17,7 +17,9 @@ describe('Auth - Forgot & Reset Password', () => {
   let userId: string;
 
   beforeEach(async () => {
-    await prisma.user.deleteMany();
+    // Só o usuário deste teste: o banco é o mesmo do desenvolvimento, e apagar
+    // todos os usuários levava junto as contas do seed.
+    await prisma.user.deleteMany({ where: { email: testUserEmail } });
     jest.clearAllMocks();
 
     const hashedPassword = await bcrypt.hash('oldpassword123', 10);
@@ -33,6 +35,7 @@ describe('Auth - Forgot & Reset Password', () => {
   });
 
   afterAll(async () => {
+    await prisma.user.deleteMany({ where: { email: testUserEmail } });
     await prisma.$disconnect();
   });
 

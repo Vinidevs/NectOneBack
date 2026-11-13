@@ -88,3 +88,45 @@ npm test                # roda a suíte Jest
 npm run format          # formata com Prettier
 npm run prisma:studio   # abre o Prisma Studio
 ```
+
+### Dados de demonstração
+```bash
+npm run prisma:seed
+```
+Cria um organizador (`demo@nectone.com`), participantes (`participante@nectone.com` e outros), uma comunidade, eventos passados e futuros, inscrições, check-ins e avaliações. Todas as contas usam a senha `Demo@123`. Rodar de novo não duplica nada.
+
+> Os testes usam o mesmo banco do desenvolvimento e alguns apagam usuários; depois de `npm test`, rode o seed de novo se for usar as contas de demonstração.
+
+## Endpoints
+
+| Módulo | Método e rota | Quem pode |
+|---|---|---|
+| Autenticação | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/forgot-password`, `POST /auth/reset-password` | público / logado |
+| Eventos | `GET /events` (filtros: `search`, `categoria`, `local`, `dataInicio`, `dataFim`, `periodo=futuros\|passados`), `GET /events/locations`, `GET /events/:id` | público |
+| | `POST /events`, `GET /events/mine` | organizador |
+| | `PUT /events/:id`, `DELETE /events/:id` | organizador dono |
+| Inscrições | `POST /events/:id/register`, `DELETE /events/:id/register`, `GET /users/me/registrations` | logado |
+| | `GET /events/:id/participants` (`busca` por nome/e-mail) | organizador dono |
+| Check-in | `POST /events/:id/checkin` (`{ codigo }` do QR Code ou `{ inscricaoId }`), `DELETE /events/:id/checkin/:inscricaoId` | organizador dono |
+| Avaliações | `GET /events/:id/reviews` | público |
+| | `POST /events/:id/reviews` (cria ou atualiza), `DELETE /events/:id/reviews/me` | quem se inscreveu, depois do evento |
+| Comunidades | `GET /communities`, `GET /communities/:id` | público |
+| | `POST /communities`, `GET /communities/mine`, `PUT`/`DELETE /communities/:id`, `GET /communities/:id/followers` | organizador (dono) |
+| | `POST`/`DELETE /communities/:id/follow`, `GET /users/me/following` | logado |
+| Dashboard | `GET /organizers/me/dashboard?dias=7\|30\|90` | organizador |
+| Notificações | `GET /users/me/notifications`, `GET /users/me/notifications/unread-count`, `PATCH /users/me/notifications/:id/read`, `PATCH /users/me/notifications/read-all`, `DELETE /users/me/notifications/:id` | logado |
+| Uploads | `POST /uploads/images` | organizador |
+
+Erros seguem `{ message, issues? }` (`issues` = erros por campo da validação). Listagens paginadas devolvem `{ data, page, pageSize, total, totalPages }`.
+
+## Notificações e agendador
+
+Avisos no app (sino do topo) saem na hora para: inscrição confirmada, check-in, mudança de data/local do evento, cancelamento, novo evento numa comunidade seguida e nova avaliação (para o organizador).
+
+O agendador (`src/jobs/agendador.ts`) roda junto com a API a cada `JOBS_INTERVAL_MINUTES` (padrão 15; `0` desliga) e faz duas coisas, uma vez por inscrição:
+- **Lembrete** por e-mail e no app para eventos das próximas 24 horas, com o código do ingresso;
+- **Pedido de avaliação** para quem participou de evento que terminou entre 2 horas e 7 dias atrás (e ainda não avaliou).
+
+## CI
+
+`.github/workflows/ci.yml` roda a cada push em `main`/`dev` e em PRs: sobe um Postgres, aplica as migrations num banco limpo (pega migration duplicada), checa tipos, roda os testes e o build.

@@ -124,4 +124,28 @@ describe('Agendador de lembretes e pedidos de avaliação', () => {
     expect(pedidos).toHaveLength(1);
     expect(pedidos[0].link).toMatch(/#avaliacoes$/);
   });
+
+  it('não pede avaliação a quem já avaliou, mas marca a inscrição como resolvida', async () => {
+    const evento = await prisma.evento.create({
+      data: {
+        titulo: 'Agendador ja avaliado',
+        descricao: 'Evento da suíte do agendador.',
+        categoria: 'Tecnologia',
+        dataHora: new Date(Date.now() - 30 * HORA),
+        local: 'Sobral, CE',
+        organizadorId,
+      },
+    });
+    const inscricao = await prisma.inscricao.create({
+      data: { eventoId: evento.id, usuarioId: participanteId, codigoCheckin: gerarCodigoCheckin() },
+    });
+    await prisma.avaliacao.create({ data: { eventoId: evento.id, usuarioId: participanteId, nota: 5 } });
+    const antes = await prisma.notificacao.count({ where: { usuarioId: participanteId, tipo: 'avaliar_evento' } });
+
+    await service.pedirAvaliacoes();
+
+    expect(await prisma.notificacao.count({ where: { usuarioId: participanteId, tipo: 'avaliar_evento' } })).toBe(antes);
+    const atualizada = await prisma.inscricao.findUniqueOrThrow({ where: { id: inscricao.id } });
+    expect(atualizada.avaliacaoSolicitadaEm).not.toBeNull();
+  });
 });

@@ -9,7 +9,26 @@ const paginacao = {
   pageSize: z.coerce.number().int().positive().max(100).optional().default(10),
 };
 
-export const participantesQuerySchema = z.object(paginacao);
+export const participantesQuerySchema = z.object({
+  ...paginacao,
+  busca: z.string().trim().max(100).optional(),
+});
+
+/** Check-in pelo código do ingresso (QR ou digitado) ou, na lista, pelo id da inscrição. */
+export const checkinSchema = z
+  .object({
+    codigo: z.string().trim().min(4, 'Código inválido.').max(64, 'Código inválido.').optional(),
+    inscricaoId: z.string().uuid('ID da inscrição inválido.').optional(),
+  })
+  .refine((data) => Boolean(data.codigo) !== Boolean(data.inscricaoId), {
+    message: 'Informe o código do ingresso ou a inscrição.',
+    path: ['codigo'],
+  });
+
+export const desfazerCheckinParamsSchema = z.object({
+  id: z.string().uuid({ message: 'O ID do evento deve ser um UUID válido.' }),
+  inscricaoId: z.string().uuid({ message: 'O ID da inscrição deve ser um UUID válido.' }),
+});
 
 export const minhasInscricoesQuerySchema = z.object({
   ...paginacao,

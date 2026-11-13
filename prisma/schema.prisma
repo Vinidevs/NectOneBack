@@ -21,6 +21,14 @@ model Inscricao {
   status    StatusInscricao @default(CONFIRMADA)
   createdAt DateTime        @default(now())
 
+  // Código do ingresso: vai no QR Code que o participante mostra na entrada e
+  // também serve para digitar à mão. Curto (8 caracteres) e único no sistema.
+  codigoCheckin String    @unique @map("codigo_checkin")
+  checkinEm     DateTime? @map("checkin_em")
+  // Marcas do agendador de notificações, para cada aviso sair uma vez só.
+  lembreteEnviadoEm     DateTime? @map("lembrete_enviado_em")
+  avaliacaoSolicitadaEm DateTime? @map("avaliacao_solicitada_em")
+
   // O banco garante que ninguém se inscreve duas vezes no mesmo evento. Cancelar
   // não apaga o registro, só muda o status, então reinscrever reativa a linha.
   @@unique([eventoId, usuarioId])
@@ -43,6 +51,9 @@ model User {
 
   comunidadesCriadas  Comunidade[]
   comunidadesSeguidas ComunidadeSeguidor[]
+
+  avaliacoes   Avaliacao[]
+  notificacoes Notificacao[]
 }
 
 model Evento {
@@ -76,6 +87,7 @@ model Evento {
   createdAt  DateTime    @default(now()) @map("created_at")
   updatedAt  DateTime    @updatedAt @map("updated_at")
   inscricoes Inscricao[]
+  avaliacoes Avaliacao[]
 
   @@map("eventos")
 }
@@ -109,4 +121,39 @@ model ComunidadeSeguidor {
   // Ninguém segue a mesma comunidade duas vezes.
   @@unique([comunidadeId, usuarioId])
   @@map("comunidade_seguidores")
+}
+
+/// Avaliação pós-evento: só quem estava inscrito avalia, e só depois que o
+/// evento aconteceu. Uma por pessoa por evento (reenviar atualiza a mesma).
+model Avaliacao {
+  id         String   @id @default(uuid())
+  eventoId   String   @map("evento_id")
+  evento     Evento   @relation(fields: [eventoId], references: [id], onDelete: Cascade)
+  usuarioId  String   @map("usuario_id")
+  usuario    User     @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  nota       Int
+  comentario String?  @db.Text
+  createdAt  DateTime @default(now()) @map("created_at")
+  updatedAt  DateTime @updatedAt @map("updated_at")
+
+  @@unique([eventoId, usuarioId])
+  @@map("avaliacoes")
+}
+
+/// Central de notificações do usuário (sino do topo). `link` é o caminho do
+/// front para onde a notificação leva.
+model Notificacao {
+  id        String    @id @default(uuid())
+  usuarioId String    @map("usuario_id")
+  usuario   User      @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  // inscricao | lembrete | evento_alterado | evento_cancelado | novo_evento_comunidade | avaliar_evento | checkin
+  tipo      String
+  titulo    String
+  mensagem  String
+  link      String?
+  lidaEm    DateTime? @map("lida_em")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  @@index([usuarioId, createdAt])
+  @@map("notificacoes")
 }

@@ -4,6 +4,7 @@ import { app } from '../src/app';
 import { prisma } from '../src/config/prisma';
 import { generateToken } from '../src/utils/jwt';
 import * as mailerConfig from '../src/config/mailer';
+import { gerarCodigoCheckin } from '../src/utils/codigoCheckin';
 
 const sendMailMock = jest.spyOn(mailerConfig, 'sendMail');
 
@@ -292,7 +293,7 @@ describe('Inscrições em eventos', () => {
       const passado = await criarEvento({ titulo: 'Passado filtrado', dataHora: new Date(Date.now() - 10 * DIA) });
       await request(app).post(`/events/${futuro.id}/register`).set('Authorization', `Bearer ${tokenParticipante2}`);
       // Inscrição antiga: o evento já passou, então entra direto pelo banco.
-      await prisma.inscricao.create({ data: { eventoId: passado.id, usuarioId: participante2Id } });
+      await prisma.inscricao.create({ data: { eventoId: passado.id, usuarioId: participante2Id, codigoCheckin: gerarCodigoCheckin() } });
 
       const get = (query: string) =>
         request(app).get(`/users/me/registrations?pageSize=100&${query}`).set('Authorization', `Bearer ${tokenParticipante2}`);

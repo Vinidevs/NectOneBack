@@ -13,6 +13,8 @@ interface FindAllEventsParams {
   search?: string;
   organizadorId?: string;
   status?: string;
+  /** futuros = a partir de agora (mais próximo primeiro); passados = já aconteceram (mais recente primeiro). */
+  periodo?: 'futuros' | 'passados';
 }
 
 const organizadorPublico = { select: { id: true, name: true, email: true } } as const;
@@ -60,6 +62,7 @@ export class EventRepository {
     search,
     organizadorId,
     status,
+    periodo,
   }: FindAllEventsParams) {
     const skip = (page - 1) * pageSize;
     const take = pageSize;
@@ -121,6 +124,9 @@ export class EventRepository {
       andConditions.push({ dataHora: { gte: startOfDay, lte: endOfDay } });
     }
 
+    if (periodo === 'futuros') andConditions.push({ dataHora: { gte: new Date() } });
+    if (periodo === 'passados') andConditions.push({ dataHora: { lt: new Date() } });
+
     const where: Prisma.EventoWhereInput =
       andConditions.length > 0 ? { AND: andConditions } : {};
 
@@ -133,7 +139,7 @@ export class EventRepository {
           organizador: organizadorPublico,
           comunidade: comunidadePublica,
         },
-        orderBy: { dataHora: 'asc' },
+        orderBy: { dataHora: periodo === 'passados' ? 'desc' : 'asc' },
       }),
       prisma.evento.count({ where }),
     ]);
@@ -145,6 +151,28 @@ export class EventRepository {
       total,
       totalPages: Math.ceil(total / pageSize),
     };
+  }
+
+  /** Cidades com evento publicado, para o filtro de local da listagem. */
+  async findLocais(): Promise<string[]> {
+    const linhas = await prisma.evento.findMany({
+      where: { status: 'published' },
+      distinct: ['local'],
+      select: { local: true },
+      orderBy: { local: 'asc' },
+    });
+    return linhas.map((linha) => linha.local);
+  }
+
+  /** Inscritos confirmados de vários eventos numa consulta só (cards da listagem). */
+  async countInscritosPorEventos(eventoIds: string[]) {
+    if (eventoIds.length === 0) return new Map<string, number>();
+    const grupos = await prisma.inscricao.groupBy({
+      by: ['eventoId'],
+      where: { eventoId: { in: eventoIds }, status: 'CONFIRMADA' },
+      _count: { _all: true },
+    });
+    return new Map(grupos.map((g) => [g.eventoId, g._count._all]));
   }
 
   async update(id: string, data: Prisma.EventoUpdateInput) {

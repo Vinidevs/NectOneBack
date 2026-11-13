@@ -6,6 +6,9 @@ import { AppError } from '../errors/AppError';
 import { sendMail } from '../config/mailer';
 import { serializeEvento } from './event.service';
 import { emailDetalhe, emailLayout, escapeHtml } from '../utils/emailLayout';
+import { normalizarCodigoCheckin } from '../utils/codigoCheckin';
+import { AvaliacaoRepository } from '../repositories/avaliacao.repository';
+import { NotificacaoService } from './notificacao.service';
 
 export interface ListMyRegistrationsDTO {
   page: number;
@@ -14,15 +17,24 @@ export interface ListMyRegistrationsDTO {
   periodo?: 'futuros' | 'passados';
 }
 
+export interface CheckinDTO {
+  codigo?: string;
+  inscricaoId?: string;
+}
+
 export class InscricaoService {
   private inscricaoRepository: InscricaoRepository;
   private eventRepository: EventRepository;
   private userRepository: UserRepository;
+  private avaliacaoRepository: AvaliacaoRepository;
+  private notificacaoService: NotificacaoService;
 
   constructor() {
     this.inscricaoRepository = new InscricaoRepository();
     this.eventRepository = new EventRepository();
     this.userRepository = new UserRepository();
+    this.avaliacaoRepository = new AvaliacaoRepository();
+    this.notificacaoService = new NotificacaoService();
   }
 
   async inscrever(eventoId: string, usuarioId: string) {
@@ -56,7 +68,13 @@ export class InscricaoService {
       : await this.inscricaoRepository.create(eventoId, usuarioId);
 
     // Sem await: SMTP fora do ar não pode atrasar nem derrubar a inscrição.
-    void this.enviarEmailConfirmacao(usuarioId, evento);
+    void this.enviarEmailConfirmacao(usuarioId, evento, inscricao.codigoCheckin);
+    void this.notificacaoService.notificar([usuarioId], {
+      tipo: 'inscricao',
+      titulo: 'Inscrição confirmada',
+      mensagem: `Sua vaga em ${evento.titulo} está garantida. O ingresso fica em Minhas inscrições.`,
+      link: '/pages/minhas-inscricoes',
+    });
 
     return inscricao;
   }
@@ -70,11 +88,15 @@ export class InscricaoService {
     await this.inscricaoRepository.updateStatus(inscricao.id, 'CANCELADA');
   }
 
-  async listarParticipantes(eventoId: string, page: number, pageSize: number) {
+  async listarParticipantes(eventoId: string, page: number, pageSize: number, busca?: string) {
     const evento = await this.eventRepository.findById(eventoId);
     if (!evento) throw new AppError('Evento não encontrado', 404);
 
-    const result = await this.inscricaoRepository.findParticipantes(eventoId, page, pageSize);
+    const [result, confirmados, checkins] = await Promise.all([
+      this.inscricaoRepository.findParticipantes(eventoId, page, pageSize, busca),
+      this.inscricaoRepository.countConfirmadas(eventoId),
+      this.inscricaoRepository.countCheckins(eventoId),
+    ]);
 
     return {
       ...result,
@@ -86,30 +108,108 @@ export class InscricaoService {
         dataHora: evento.dataHora,
         capacidade: evento.capacidade,
       },
+      // Totais do evento inteiro, independentes da busca e da página.
+      resumo: { confirmados, checkins },
       data: result.data.map((inscricao) => ({
         id: inscricao.id,
         status: inscricao.status,
         createdAt: inscricao.createdAt,
+        checkinEm: inscricao.checkinEm,
         usuario: inscricao.usuario,
       })),
     };
   }
 
+  /**
+   * Marca presença pelo código do ingresso (QR Code) ou pelo id da inscrição
+   * (botão na lista). Repetir o check-in não é erro: responde 200 com
+   * `jaRealizado: true` para a tela da portaria avisar "já entrou às 19h02".
+   */
+  async checkin(eventoId: string, dados: CheckinDTO) {
+    const evento = await this.eventRepository.findById(eventoId);
+    if (!evento) throw new AppError('Evento não encontrado', 404);
+    if (evento.status !== 'published') {
+      throw new AppError('Publique o evento antes de fazer check-in', 400);
+    }
+
+    const inscricao = dados.codigo
+      ? await this.inscricaoRepository.findByCodigo(normalizarCodigoCheckin(dados.codigo))
+      : await this.inscricaoRepository.findById(dados.inscricaoId!);
+
+    if (!inscricao || inscricao.eventoId !== eventoId) {
+      throw new AppError('Ingresso não encontrado para este evento', 404);
+    }
+    if (inscricao.status !== 'CONFIRMADA') {
+      throw new AppError('Esta inscrição foi cancelada', 409);
+    }
+
+    if (inscricao.checkinEm) {
+      return { ...this.resumoCheckin(inscricao), jaRealizado: true };
+    }
+
+    const atualizada = await this.inscricaoRepository.marcarCheckin(inscricao.id, new Date());
+
+    void this.notificacaoService.notificar([inscricao.usuarioId], {
+      tipo: 'checkin',
+      titulo: 'Presença confirmada',
+      mensagem: `Seu check-in em ${evento.titulo} foi registrado. Aproveite o evento!`,
+      link: `/pages/eventos/${evento.id}`,
+    });
+
+    return { ...this.resumoCheckin(atualizada), jaRealizado: false };
+  }
+
+  async desfazerCheckin(eventoId: string, inscricaoId: string) {
+    const inscricao = await this.inscricaoRepository.findById(inscricaoId);
+    if (!inscricao || inscricao.eventoId !== eventoId) {
+      throw new AppError('Inscrição não encontrada', 404);
+    }
+    if (!inscricao.checkinEm) {
+      throw new AppError('Este participante ainda não fez check-in', 409);
+    }
+
+    return this.resumoCheckin(await this.inscricaoRepository.marcarCheckin(inscricao.id, null));
+  }
+
+  private resumoCheckin(inscricao: {
+    id: string;
+    checkinEm: Date | null;
+    usuario: { id: string; name: string; email: string };
+  }) {
+    return { inscricaoId: inscricao.id, checkinEm: inscricao.checkinEm, usuario: inscricao.usuario };
+  }
+
   async listarMinhasInscricoes(usuarioId: string, filtros: ListMyRegistrationsDTO) {
     const result = await this.inscricaoRepository.findByUsuario({ usuarioId, ...filtros });
 
+    // Minha nota em cada evento da página, numa consulta só, para o card saber
+    // se mostra "Avaliar" ou as estrelas já dadas.
+    const minhasAvaliacoes = await this.avaliacaoRepository.findByUsuarioEEventos(
+      usuarioId,
+      result.data.map((inscricao) => inscricao.eventoId),
+    );
+    const agora = Date.now();
+
     return {
       ...result,
-      data: result.data.map((inscricao) => ({
-        id: inscricao.id,
-        status: inscricao.status,
-        createdAt: inscricao.createdAt,
-        evento: serializeEvento(inscricao.evento),
-      })),
+      data: result.data.map((inscricao) => {
+        const avaliacao = minhasAvaliacoes.get(inscricao.eventoId) ?? null;
+        const encerrado = inscricao.evento.dataHora.getTime() < agora;
+        return {
+          id: inscricao.id,
+          status: inscricao.status,
+          createdAt: inscricao.createdAt,
+          codigoCheckin: inscricao.codigoCheckin,
+          checkinEm: inscricao.checkinEm,
+          minhaAvaliacao: avaliacao,
+          podeAvaliar: encerrado && inscricao.status === 'CONFIRMADA',
+          evento: serializeEvento(inscricao.evento),
+        };
+      }),
     };
   }
 
-  private async enviarEmailConfirmacao(usuarioId: string, evento: Evento) {
+  private async enviarEmailConfirmacao(usuarioId: string, evento: Evento, codigoCheckin: string) {
     try {
       const usuario = await this.userRepository.findById(usuarioId);
       if (!usuario) return;
@@ -131,8 +231,10 @@ export class InscricaoService {
               ${emailDetalhe('Quando', quando)}
               ${emailDetalhe('Local', evento.local)}
               ${evento.endereco ? emailDetalhe('Endereço', evento.endereco) : ''}
-            </table>`,
-          botao: { texto: 'Ver evento', href: `${frontendUrl}/pages/eventos/${evento.id}` },
+              ${emailDetalhe('Ingresso', codigoCheckin)}
+            </table>
+            <p style="margin:16px 0 0">No dia, mostre o QR Code do ingresso (em Minhas inscrições) ou informe o código acima na entrada.</p>`,
+          botao: { texto: 'Ver meu ingresso', href: `${frontendUrl}/pages/minhas-inscricoes` },
           rodape: 'Não vai mais poder ir? Cancele a inscrição na página do evento para liberar a vaga.',
         }),
       });

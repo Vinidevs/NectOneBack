@@ -16,6 +16,10 @@ const envSchema = z.object({
   SMTP_USER: z.string().optional().default(''),
   SMTP_PASS: z.string().optional().default(''),
   MAIL_FROM: z.string().min(1),
+  /** Endereço do front, usado nos links dos e-mails. */
+  FRONTEND_URL: z.string().url().default('http://localhost:3000'),
+  /** De quanto em quanto tempo o agendador procura lembretes e pedidos de avaliação. 0 desliga. */
+  JOBS_INTERVAL_MINUTES: z.coerce.number().min(0).default(15),
 })
 
 const parsed = envSchema.safeParse(process.env)

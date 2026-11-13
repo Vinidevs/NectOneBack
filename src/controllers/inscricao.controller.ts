@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { InscricaoService } from '../services/inscricao.service';
 import { AppError } from '../errors/AppError';
 import {
+  checkinSchema,
+  desfazerCheckinParamsSchema,
   eventoIdParamSchema,
   minhasInscricoesQuerySchema,
   participantesQuerySchema,
@@ -48,8 +50,8 @@ export class InscricaoController {
   async participants(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = validar(eventoIdParamSchema, req.params);
-      const { page, pageSize } = validar(participantesQuerySchema, req.query);
-      const result = await inscricaoService.listarParticipantes(id, page, pageSize);
+      const { page, pageSize, busca } = validar(participantesQuerySchema, req.query);
+      const result = await inscricaoService.listarParticipantes(id, page, pageSize, busca || undefined);
       res.status(200).json(result);
     } catch (error) {
       next(error);
@@ -61,6 +63,25 @@ export class InscricaoController {
       const filtros = validar(minhasInscricoesQuerySchema, req.query);
       const result = await inscricaoService.listarMinhasInscricoes(usuarioLogado(req), filtros);
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async checkin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = validar(eventoIdParamSchema, req.params);
+      const dados = validar(checkinSchema, req.body);
+      res.status(200).json(await inscricaoService.checkin(id, dados));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async undoCheckin(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id, inscricaoId } = validar(desfazerCheckinParamsSchema, req.params);
+      res.status(200).json(await inscricaoService.desfazerCheckin(id, inscricaoId));
     } catch (error) {
       next(error);
     }

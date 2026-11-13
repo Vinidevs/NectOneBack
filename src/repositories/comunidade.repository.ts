@@ -88,6 +88,14 @@ export class ComunidadeRepository {
     });
   }
 
+  async findSeguidoresIds(comunidadeId: string): Promise<string[]> {
+    const seguidores = await prisma.comunidadeSeguidor.findMany({
+      where: { comunidadeId },
+      select: { usuarioId: true },
+    });
+    return seguidores.map((s) => s.usuarioId);
+  }
+
   async isFollowing(comunidadeId: string, usuarioId: string) {
     const seguidor = await prisma.comunidadeSeguidor.findUnique({
       where: { comunidadeId_usuarioId: { comunidadeId, usuarioId } },

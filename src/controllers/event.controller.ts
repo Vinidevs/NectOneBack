@@ -45,7 +45,7 @@ export class EventController {
 
   async index(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const { page, pageSize, categoria, dataHora, dataInicio, dataFim, local, titulo, search } =
+      const { page, pageSize, categoria, dataHora, dataInicio, dataFim, local, titulo, search, periodo } =
         req.query;
 
       const result = await eventService.listEvents({
@@ -58,9 +58,18 @@ export class EventController {
         local: local as string,
         titulo: titulo as string,
         search: search as string,
+        periodo: periodo as string,
       });
 
       res.status(200).json(result);
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async locais(_req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      res.status(200).json(await eventService.listLocais());
     } catch (error) {
       next(error);
     }
@@ -73,7 +82,7 @@ export class EventController {
       throw new AppError('Utilizador não autenticado', 401);
     }
 
-    const { page, pageSize, categoria, dataHora, dataInicio, dataFim, local, titulo, search } =
+    const { page, pageSize, categoria, dataHora, dataInicio, dataFim, local, titulo, search, periodo } =
       req.query;
 
     const result = await eventService.listMyEvents(organizadorId, {
@@ -86,6 +95,7 @@ export class EventController {
       local: local as string,
       titulo: titulo as string,
       search: search as string,
+      periodo: periodo as string,
     });
 
     res.status(200).json(result);

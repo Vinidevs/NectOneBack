@@ -1,5 +1,6 @@
 import { Inscricao, Prisma, StatusInscricao } from '@prisma/client';
 import { prisma } from '../config/prisma';
+import { gerarCodigoCheckin } from '../utils/codigoCheckin';
 
 const organizadorPublico = {
   select: { id: true, name: true, email: true },
@@ -20,6 +21,49 @@ export class InscricaoRepository {
     });
   }
 
+  /** Inscrições confirmadas de eventos publicados entre `inicio` e `fim` que ainda não receberam lembrete. */
+  async findParaLembrete(inicio: Date, fim: Date, limite: number) {
+    return prisma.inscricao.findMany({
+      where: {
+        status: 'CONFIRMADA',
+        lembreteEnviadoEm: null,
+        evento: { status: 'published', dataHora: { gte: inicio, lte: fim } },
+      },
+      include: { evento: true, usuario: { select: { id: true, name: true, email: true } } },
+      take: limite,
+    });
+  }
+
+  /** Inscrições confirmadas de eventos que já aconteceram e ainda não tiveram o pedido de avaliação. */
+  async findParaPedirAvaliacao(inicio: Date, fim: Date, limite: number) {
+    return prisma.inscricao.findMany({
+      where: {
+        status: 'CONFIRMADA',
+        avaliacaoSolicitadaEm: null,
+        evento: { status: 'published', dataHora: { gte: inicio, lte: fim } },
+      },
+      include: { evento: { select: { id: true, titulo: true } } },
+      take: limite,
+    });
+  }
+
+  async marcarLembreteEnviado(id: string) {
+    await prisma.inscricao.update({ where: { id }, data: { lembreteEnviadoEm: new Date() } });
+  }
+
+  async marcarAvaliacaoSolicitada(ids: string[]) {
+    await prisma.inscricao.updateMany({ where: { id: { in: ids } }, data: { avaliacaoSolicitadaEm: new Date() } });
+  }
+
+  /** Ids de quem está com inscrição confirmada (destinatários de avisos do evento). */
+  async findUsuariosConfirmados(eventoId: string): Promise<string[]> {
+    const inscricoes = await prisma.inscricao.findMany({
+      where: { eventoId, status: 'CONFIRMADA' },
+      select: { usuarioId: true },
+    });
+    return inscricoes.map((i) => i.usuarioId);
+  }
+
   async countConfirmadas(eventoId: string): Promise<number> {
     return prisma.inscricao.count({
       where: { eventoId, status: 'CONFIRMADA' },
@@ -27,8 +71,48 @@ export class InscricaoRepository {
   }
 
   async create(eventoId: string, usuarioId: string): Promise<Inscricao> {
-    return prisma.inscricao.create({
-      data: { eventoId, usuarioId, status: 'CONFIRMADA' },
+    // O código tem 31^8 combinações; colisão é rara, mas se o índice único
+    // recusar, sorteia outro em vez de devolver 500.
+    for (let tentativa = 0; ; tentativa++) {
+      try {
+        return await prisma.inscricao.create({
+          data: { eventoId, usuarioId, status: 'CONFIRMADA', codigoCheckin: gerarCodigoCheckin() },
+        });
+      } catch (error) {
+        const colisaoDeCodigo =
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2002' &&
+          String(error.meta?.target).includes('codigo_checkin');
+        if (!colisaoDeCodigo || tentativa >= 4) throw error;
+      }
+    }
+  }
+
+  async findByCodigo(codigoCheckin: string) {
+    return prisma.inscricao.findUnique({
+      where: { codigoCheckin },
+      include: { usuario: { select: { id: true, name: true, email: true } } },
+    });
+  }
+
+  async findById(id: string) {
+    return prisma.inscricao.findUnique({
+      where: { id },
+      include: { usuario: { select: { id: true, name: true, email: true } } },
+    });
+  }
+
+  async marcarCheckin(id: string, checkinEm: Date | null) {
+    return prisma.inscricao.update({
+      where: { id },
+      data: { checkinEm },
+      include: { usuario: { select: { id: true, name: true, email: true } } },
+    });
+  }
+
+  async countCheckins(eventoId: string): Promise<number> {
+    return prisma.inscricao.count({
+      where: { eventoId, status: 'CONFIRMADA', checkinEm: { not: null } },
     });
   }
 
@@ -39,8 +123,17 @@ export class InscricaoRepository {
     });
   }
 
-  async findParticipantes(eventoId: string, page: number, pageSize: number) {
+  async findParticipantes(eventoId: string, page: number, pageSize: number, busca?: string) {
     const where: Prisma.InscricaoWhereInput = { eventoId, status: 'CONFIRMADA' };
+    // Busca por nome ou e-mail: na portaria, o organizador acha a pessoa sem o QR.
+    if (busca) {
+      where.usuario = {
+        OR: [
+          { name: { contains: busca, mode: 'insensitive' } },
+          { email: { contains: busca, mode: 'insensitive' } },
+        ],
+      };
+    }
 
     const [inscricoes, total] = await Promise.all([
       prisma.inscricao.findMany({

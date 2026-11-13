@@ -2,6 +2,16 @@ import { EventRepository } from '../repositories/event.repository';
 import { InscricaoRepository } from '../repositories/inscricao.repository';
 import { AppError } from '../errors/AppError';
 import { ComunidadeRepository } from '../repositories/comunidade.repository';
+import { AvaliacaoRepository } from '../repositories/avaliacao.repository';
+import { NotificacaoService } from './notificacao.service';
+
+const dataAviso = new Intl.DateTimeFormat('pt-BR', {
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+  timeZone: 'America/Fortaleza',
+});
 
 export interface CreateEventDTO {
   titulo: string;
@@ -30,6 +40,11 @@ export interface ListEventsDTO {
   local?: string;
   titulo?: string;
   search?: string;
+  periodo?: string;
+}
+
+function periodoValido(periodo?: string) {
+  return periodo === 'futuros' || periodo === 'passados' ? periodo : undefined;
 }
 
 /**
@@ -49,10 +64,62 @@ export function serializeEvento<T extends { preco?: unknown } | null>(evento: T)
 export class EventService {
   private eventRepository: EventRepository;
   private inscricaoRepository: InscricaoRepository;
+  private avaliacaoRepository: AvaliacaoRepository;
+  private comunidadeRepository: ComunidadeRepository;
+  private notificacaoService: NotificacaoService;
 
   constructor() {
     this.eventRepository = new EventRepository();
     this.inscricaoRepository = new InscricaoRepository();
+    this.avaliacaoRepository = new AvaliacaoRepository();
+    this.comunidadeRepository = new ComunidadeRepository();
+    this.notificacaoService = new NotificacaoService();
+  }
+
+  /**
+   * Junta aos eventos de uma página o número de inscritos e a média das
+   * avaliações (duas agregações para a página toda, nada de consulta por card).
+   */
+  private async comResumo<T extends { id: string; preco?: unknown }>(eventos: T[]) {
+    const ids = eventos.map((e) => e.id);
+    const [inscritos, avaliacoes] = await Promise.all([
+      this.eventRepository.countInscritosPorEventos(ids),
+      this.avaliacaoRepository.resumoPorEventos(ids),
+    ]);
+
+    return eventos.map((evento) => ({
+      ...serializeEvento(evento),
+      inscritos: inscritos.get(evento.id) ?? 0,
+      avaliacaoMedia: avaliacoes.get(evento.id)?.media ?? null,
+      totalAvaliacoes: avaliacoes.get(evento.id)?.total ?? 0,
+    }));
+  }
+
+  async listLocais() {
+    return this.eventRepository.findLocais();
+  }
+
+  /** Avisa os seguidores quando um evento publicado entra na comunidade. */
+  private avisarSeguidores(evento: { id: string; titulo: string; comunidadeId: string | null; organizadorId: string }) {
+    if (!evento.comunidadeId) return;
+    const comunidadeId = evento.comunidadeId;
+
+    void (async () => {
+      const [comunidade, seguidores] = await Promise.all([
+        this.comunidadeRepository.findById(comunidadeId),
+        this.comunidadeRepository.findSeguidoresIds(comunidadeId),
+      ]);
+      if (!comunidade) return;
+      await this.notificacaoService.notificar(
+        seguidores.filter((id) => id !== evento.organizadorId),
+        {
+          tipo: 'novo_evento_comunidade',
+          titulo: `Novo evento em ${comunidade.nome}`,
+          mensagem: `${evento.titulo} acabou de ser publicado. Garanta sua vaga!`,
+          link: `/pages/eventos/${evento.id}`,
+        },
+      );
+    })().catch((error) => console.error('Falha ao avisar seguidores da comunidade:', error));
   }
 
   async createEvent(data: CreateEventDTO) {
@@ -85,6 +152,8 @@ export class EventService {
       },
     });
 
+    if (evento.status === 'published') this.avisarSeguidores(evento);
+
     return serializeEvento(evento);
   }
 
@@ -103,18 +172,35 @@ export class EventService {
       await this.eventRepository.incrementViews(id);
     }
 
-    const [updated, inscritos, minhaInscricao] = await Promise.all([
+    const [updated, inscritos, minhaInscricao, avaliacoes, minhaAvaliacao] = await Promise.all([
       this.eventRepository.findById(id),
       this.inscricaoRepository.countConfirmadas(id),
       usuarioId ? this.inscricaoRepository.findByEventoEUsuario(id, usuarioId) : null,
+      this.avaliacaoRepository.resumo(id),
+      usuarioId ? this.avaliacaoRepository.findByEventoEUsuario(id, usuarioId) : null,
     ]);
+
+    const isRegistered = minhaInscricao?.status === 'CONFIRMADA';
+    const encerrado = event.dataHora.getTime() < Date.now();
 
     return {
       ...serializeEvento(updated!),
       inscritos,
       vagasRestantes:
         event.capacidade === null ? null : Math.max(event.capacidade - inscritos, 0),
-      isRegistered: minhaInscricao?.status === 'CONFIRMADA',
+      isRegistered,
+      encerrado,
+      avaliacaoMedia: avaliacoes.media,
+      totalAvaliacoes: avaliacoes.total,
+      // Só para quem está logado e inscrito: o ingresso aparece direto no detalhe.
+      meuIngresso:
+        isRegistered && minhaInscricao
+          ? { codigoCheckin: minhaInscricao.codigoCheckin, checkinEm: minhaInscricao.checkinEm }
+          : null,
+      podeAvaliar: isRegistered && encerrado,
+      minhaAvaliacao: minhaAvaliacao
+        ? { nota: minhaAvaliacao.nota, comentario: minhaAvaliacao.comentario }
+        : null,
     };
   }
 
@@ -134,9 +220,10 @@ export class EventService {
       local: filters.local,
       titulo: filters.titulo,
       search: filters.search,
+      periodo: periodoValido(filters.periodo),
     });
 
-    return { ...result, data: result.data.map(serializeEvento) };
+    return { ...result, data: await this.comResumo(result.data) };
   }
 
   async listMyEvents(organizadorId: string, filters: ListEventsDTO = {}) {
@@ -154,9 +241,10 @@ export class EventService {
       local: filters.local,
       titulo: filters.titulo,
       search: filters.search,
+      periodo: periodoValido(filters.periodo),
     });
 
-    return { ...result, data: result.data.map(serializeEvento) };
+    return { ...result, data: await this.comResumo(result.data) };
   }
 
   async updateEvent(id: string, data: Partial<CreateEventDTO>) {
@@ -197,7 +285,45 @@ export class EventService {
     }
 
     const atualizado = await this.eventRepository.update(id, updateData);
+    this.avisarMudancas(event, atualizado);
     return serializeEvento(atualizado);
+  }
+
+  /**
+   * Depois de uma edição: inscritos ficam sabendo de data/local novos, e os
+   * seguidores da comunidade, de um evento que acabou de ser publicado nela.
+   */
+  private avisarMudancas(
+    antes: { dataHora: Date; local: string; endereco: string | null; status: string; comunidadeId: string | null },
+    depois: { id: string; titulo: string; dataHora: Date; local: string; endereco: string | null; status: string; comunidadeId: string | null; organizadorId: string },
+  ) {
+    const mudancas: string[] = [];
+    if (antes.dataHora.getTime() !== depois.dataHora.getTime()) {
+      mudancas.push(`nova data: ${dataAviso.format(depois.dataHora)}`);
+    }
+    if (antes.local !== depois.local || antes.endereco !== depois.endereco) {
+      mudancas.push(`novo local: ${depois.endereco ? `${depois.endereco}, ` : ''}${depois.local}`);
+    }
+
+    if (mudancas.length > 0 && depois.status === 'published') {
+      void this.inscricaoRepository
+        .findUsuariosConfirmados(depois.id)
+        .then((inscritos) =>
+          this.notificacaoService.notificar(inscritos, {
+            tipo: 'evento_alterado',
+            titulo: `${depois.titulo} mudou`,
+            mensagem: `O organizador atualizou o evento (${mudancas.join('; ')}).`,
+            link: `/pages/eventos/${depois.id}`,
+          }),
+        )
+        .catch((error) => console.error('Falha ao avisar inscritos da mudança:', error));
+    }
+
+    const publicadoAgora = antes.status !== 'published' && depois.status === 'published';
+    const entrouNaComunidade = depois.comunidadeId && antes.comunidadeId !== depois.comunidadeId;
+    if (depois.status === 'published' && (publicadoAgora || entrouNaComunidade)) {
+      this.avisarSeguidores(depois);
+    }
   }
 
   async deleteEvent(id: string): Promise<void> {
@@ -206,7 +332,20 @@ export class EventService {
       throw new AppError('Evento não encontrado', 404);
     }
 
+    // Os ids saem antes do delete: as inscrições somem junto por cascade.
+    const inscritos =
+      event.dataHora.getTime() > Date.now()
+        ? await this.inscricaoRepository.findUsuariosConfirmados(id)
+        : [];
+
     await this.eventRepository.delete(id);
+
+    void this.notificacaoService.notificar(inscritos, {
+      tipo: 'evento_cancelado',
+      titulo: 'Evento cancelado',
+      mensagem: `${event.titulo}, marcado para ${dataAviso.format(event.dataHora)}, foi cancelado pelo organizador.`,
+      link: '/pages/eventos',
+    });
   }
 
   /** Comunidade inexistente é erro de campo (400); de outro organizador, 403. */

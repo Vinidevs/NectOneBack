@@ -32,11 +32,12 @@ export const desfazerCheckinParamsSchema = z.object({
 
 export const minhasInscricoesQuerySchema = z.object({
   ...paginacao,
-  // Aceita "confirmada"/"cancelada" em qualquer caixa; o enum do banco é maiúsculo.
+  // Aceita "confirmada", "cancelada", "lista_espera" em qualquer caixa, ou vários
+  // separados por vírgula ("confirmada,lista_espera"); o enum do banco é maiúsculo.
   status: z
     .string()
-    .transform((valor) => valor.toUpperCase())
-    .pipe(z.enum(['CONFIRMADA', 'CANCELADA']))
+    .transform((valor) => valor.toUpperCase().split(',').map((s) => s.trim()))
+    .pipe(z.array(z.enum(['CONFIRMADA', 'CANCELADA', 'LISTA_ESPERA'])).min(1))
     .optional(),
   periodo: z.enum(['futuros', 'passados']).optional(),
 });

@@ -15,6 +15,7 @@ eventRouter.post('/events', authMiddleware, organizerMiddleware, eventController
 eventRouter.get('/events', eventController.index);
 // Rotas fixas antes de /events/:id, senão "mine"/"locations" virariam um :id.
 eventRouter.get('/events/locations', eventController.locais);
+eventRouter.get('/events/recommended', optionalAuthMiddleware, eventController.recomendados);
 eventRouter.get('/events/mine', authMiddleware, eventController.mine);
 eventRouter.get('/events/:id', optionalAuthMiddleware, eventController.show);
 eventRouter.put('/events/:id', authMiddleware, ownershipMiddleware, eventController.update);
@@ -23,6 +24,8 @@ eventRouter.delete('/events/:id', authMiddleware, ownershipMiddleware, eventCont
 // Inscrições. Aqui não vale o organizerMiddleware: quem se inscreve é participante.
 eventRouter.post('/events/:id/register', authMiddleware, inscricaoController.register);
 eventRouter.delete('/events/:id/register', authMiddleware, inscricaoController.cancel);
+eventRouter.post('/events/:id/waitlist', authMiddleware, inscricaoController.joinWaitlist);
+eventRouter.delete('/events/:id/waitlist', authMiddleware, inscricaoController.leaveWaitlist);
 eventRouter.get(
   '/events/:id/participants',
   authMiddleware,

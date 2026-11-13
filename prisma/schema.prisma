@@ -10,6 +10,8 @@ datasource db {
 enum StatusInscricao {
   CONFIRMADA
   CANCELADA
+  // Evento lotado: a pessoa espera uma vaga e é promovida sozinha quando alguém cancela.
+  LISTA_ESPERA
 }
 
 model Inscricao {
@@ -28,6 +30,8 @@ model Inscricao {
   // Marcas do agendador de notificações, para cada aviso sair uma vez só.
   lembreteEnviadoEm     DateTime? @map("lembrete_enviado_em")
   avaliacaoSolicitadaEm DateTime? @map("avaliacao_solicitada_em")
+  // Ordem da lista de espera (quem entrou primeiro é promovido primeiro).
+  entrouNaFilaEm        DateTime? @map("entrou_na_fila_em")
 
   // O banco garante que ninguém se inscreve duas vezes no mesmo evento. Cancelar
   // não apaga o registro, só muda o status, então reinscrever reativa a linha.
@@ -66,6 +70,10 @@ model Evento {
   // logradouro completo, exibido só no detalhe do evento.
   local                 String
   endereco              String?
+  // Coordenadas do local (marcadas no mapa pelo organizador): filtro "perto de
+  // mim", ordenação por distância e o mapa de eventos.
+  latitude              Float?
+  longitude             Float?
   capacidade            Int?
   imagemCapa            String?  @map("imagem_capa")
   gratuito              Boolean  @default(false)

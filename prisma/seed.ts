@@ -98,6 +98,8 @@ async function main() {
   }
 
   await seedParticipacao(organizador.id, hashedPassword);
+  await seedDescoberta(organizador.id);
+  await aplicarCoordenadas(organizador.id);
 
   console.log('Seed concluída.');
   console.log(`Organizador: ${email} / ${senha}`);
@@ -244,6 +246,113 @@ async function seedParticipacao(organizadorId: string, senhaHash: string) {
           usuarioId: participantes[i].id,
           nota,
           comentario: i === 0 ? 'Muito bem organizado, já quero o próximo!' : i === 2 ? 'Conteúdo ótimo, só faltou mais tempo para perguntas.' : null,
+        },
+      });
+    }
+  }
+}
+
+/** Pontos reais dos locais, para o mapa e o filtro "perto de mim". */
+const COORDENADAS: Record<string, [number, number]> = {
+  'Festival Aurora': [-23.5874, -46.6576],
+  'Tech Summit 2026': [-23.5899, -46.6346],
+  'Feira Gastronômica': [-3.7253, -38.4914],
+  'Noite de Jazz': [-22.9668, -43.2244],
+  'Maratona de Programação UFC': [-3.6935, -40.3545],
+  'Meetup Dev Sobral: IA no dia a dia': [-3.6935, -40.3545],
+  'Oficina de Git e GitHub': [-3.6935, -40.3545],
+  'Hackathon UFC Sobral': [-3.6935, -40.3545],
+  'Café com Código': [-3.6889, -40.3489],
+};
+
+/** Preenche as coordenadas de eventos do seed criados antes delas existirem. */
+async function aplicarCoordenadas(organizadorId: string) {
+  for (const [titulo, [latitude, longitude]] of Object.entries(COORDENADAS)) {
+    await prisma.evento.updateMany({
+      where: { titulo, organizadorId, latitude: null },
+      data: { latitude, longitude },
+    });
+  }
+}
+
+/**
+ * Eventos espalhados por Sobral e Fortaleza, com lotação variada, para a
+ * vitrine mostrar o mapa, os selos ("em alta", "últimas vagas", "esgotado")
+ * e a lista de espera. `inscritos` são índices dos participantes do seed
+ * (0 = participante@nectone.com fica de fora de propósito no "Show na Concha",
+ * para poder testar a fila).
+ */
+async function seedDescoberta(organizadorId: string) {
+  const participantes = await prisma.user.findMany({
+    where: { email: { in: ['participante@nectone.com', 'ana.lima@nectone.com', 'bruno.sousa@nectone.com', 'carla.mendes@nectone.com', 'diego.alves@nectone.com', 'elisa.rocha@nectone.com'] } },
+  });
+  const porEmail = new Map(participantes.map((p) => [p.email, p]));
+  const ordem = ['participante@nectone.com', 'ana.lima@nectone.com', 'bruno.sousa@nectone.com', 'carla.mendes@nectone.com', 'diego.alves@nectone.com', 'elisa.rocha@nectone.com'];
+  const pessoa = (i: number) => porEmail.get(ordem[i])!;
+
+  const eventos = [
+    {
+      titulo: 'Show na Concha Acústica',
+      descricao: 'Bandas autorais de Sobral num fim de tarde à beira do rio Acaraú.',
+      categoria: 'Shows', local: 'Sobral, CE', endereco: 'Margem Esquerda do Rio Acaraú',
+      latitude: -3.6858, longitude: -40.3438, dataHora: emDias(3, 18), capacidade: 5, gratuito: false, preco: 40,
+      tags: ['música', 'ar-livre'], inscritos: [1, 2, 3, 4, 5], visualizacoes: 310,
+    },
+    {
+      titulo: 'Corrida Noturna do Acaraú',
+      descricao: 'Percurso de 5 km e 10 km iluminado pela margem do rio. Kit com camiseta e medalha.',
+      categoria: 'Esportes', local: 'Sobral, CE', endereco: 'Av. Pericentro, Margem Esquerda',
+      latitude: -3.6829, longitude: -40.3462, dataHora: emDias(6, 19), capacidade: 6, gratuito: false, preco: 30,
+      tags: ['corrida', 'saúde', 'ar-livre'], inscritos: [1, 2, 3, 4], visualizacoes: 142,
+    },
+    {
+      titulo: 'Sarau no Theatro São João',
+      descricao: 'Poesia, música e microfone aberto no teatro mais charmoso de Sobral.',
+      categoria: 'Cultura', local: 'Sobral, CE', endereco: 'Praça Dr. José Sabóia, Centro',
+      latitude: -3.6889, longitude: -40.3497, dataHora: emDias(2, 19), capacidade: null, gratuito: true,
+      tags: ['poesia', 'música'], inscritos: [2, 3], visualizacoes: 64,
+    },
+    {
+      titulo: 'Festival de Food Trucks',
+      descricao: 'Mais de 15 food trucks, música ao vivo e espaço kids no Parque da Cidade.',
+      categoria: 'Gastronomia', local: 'Sobral, CE', endereco: 'Parque da Cidade, Derby',
+      latitude: -3.6981, longitude: -40.3428, dataHora: emDias(9, 17), capacidade: null, gratuito: true,
+      tags: ['comida', 'família', 'ar-livre'], inscritos: [1, 4, 5], visualizacoes: 88,
+    },
+    {
+      titulo: 'Workshop de UX Writing',
+      descricao: 'Como escrever interfaces claras: microtextos, mensagens de erro e onboarding.',
+      categoria: 'Tecnologia', local: 'Fortaleza, CE', endereco: 'Av. Washington Soares, 85, Edson Queiroz',
+      latitude: -3.7552, longitude: -38.4889, dataHora: emDias(8, 9), capacidade: 40, gratuito: false, preco: 60,
+      tags: ['design', 'carreira'], inscritos: [2], visualizacoes: 51,
+    },
+    {
+      titulo: 'Pedal na Beira-Mar',
+      descricao: 'Passeio ciclístico de 12 km pela orla. Leve capacete e água.',
+      categoria: 'Esportes', local: 'Fortaleza, CE', endereco: 'Av. Beira Mar, Meireles',
+      latitude: -3.7253, longitude: -38.4914, dataHora: emDias(4, 6), capacidade: null, gratuito: true,
+      tags: ['bike', 'ar-livre', 'saúde'], inscritos: [3, 5], visualizacoes: 73,
+    },
+  ];
+
+  for (const { inscritos, visualizacoes, ...dados } of eventos) {
+    let evento = await prisma.evento.findFirst({ where: { titulo: dados.titulo, organizadorId } });
+    if (!evento) {
+      evento = await prisma.evento.create({
+        data: { ...dados, contadorVisualizacoes: visualizacoes, organizadorId },
+      });
+    }
+    for (const [ordemInscricao, i] of inscritos.entries()) {
+      const usuario = pessoa(i);
+      await prisma.inscricao.upsert({
+        where: { eventoId_usuarioId: { eventoId: evento.id, usuarioId: usuario.id } },
+        update: {},
+        create: {
+          eventoId: evento.id,
+          usuarioId: usuario.id,
+          codigoCheckin: gerarCodigoCheckin(),
+          // Todas nesta semana: deixa os eventos mais procurados com o selo "em alta".
+          createdAt: new Date(Date.now() - (ordemInscricao + 1) * 6 * 60 * 60 * 1000),
         },
       });
     }

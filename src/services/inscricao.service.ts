@@ -9,11 +9,12 @@ import { emailDetalhe, emailLayout, escapeHtml } from '../utils/emailLayout';
 import { normalizarCodigoCheckin } from '../utils/codigoCheckin';
 import { AvaliacaoRepository } from '../repositories/avaliacao.repository';
 import { NotificacaoService } from './notificacao.service';
+import { ListaEsperaService } from './listaEspera.service';
 
 export interface ListMyRegistrationsDTO {
   page: number;
   pageSize: number;
-  status?: StatusInscricao;
+  status?: StatusInscricao | StatusInscricao[];
   periodo?: 'futuros' | 'passados';
 }
 
@@ -28,6 +29,7 @@ export class InscricaoService {
   private userRepository: UserRepository;
   private avaliacaoRepository: AvaliacaoRepository;
   private notificacaoService: NotificacaoService;
+  private listaEspera: ListaEsperaService;
 
   constructor() {
     this.inscricaoRepository = new InscricaoRepository();
@@ -35,6 +37,7 @@ export class InscricaoService {
     this.userRepository = new UserRepository();
     this.avaliacaoRepository = new AvaliacaoRepository();
     this.notificacaoService = new NotificacaoService();
+    this.listaEspera = new ListaEsperaService();
   }
 
   async inscrever(eventoId: string, usuarioId: string) {
@@ -86,6 +89,13 @@ export class InscricaoService {
     }
 
     await this.inscricaoRepository.updateStatus(inscricao.id, 'CANCELADA');
+
+    // A vaga que abriu vai para o primeiro da lista de espera.
+    try {
+      await this.listaEspera.promover(eventoId);
+    } catch (error) {
+      console.error('Falha ao promover a lista de espera (o cancelamento foi salvo):', error);
+    }
   }
 
   async listarParticipantes(eventoId: string, page: number, pageSize: number, busca?: string) {
@@ -139,6 +149,9 @@ export class InscricaoService {
     if (!inscricao || inscricao.eventoId !== eventoId) {
       throw new AppError('Ingresso não encontrado para este evento', 404);
     }
+    if (inscricao.status === 'LISTA_ESPERA') {
+      throw new AppError('Esta pessoa está na lista de espera, sem vaga confirmada', 409);
+    }
     if (inscricao.status !== 'CONFIRMADA') {
       throw new AppError('Esta inscrição foi cancelada', 409);
     }
@@ -189,6 +202,12 @@ export class InscricaoService {
       result.data.map((inscricao) => inscricao.eventoId),
     );
     const agora = Date.now();
+    const posicoes = new Map<string, number>();
+    for (const inscricao of result.data) {
+      if (inscricao.status === 'LISTA_ESPERA' && inscricao.entrouNaFilaEm) {
+        posicoes.set(inscricao.id, await this.listaEspera.posicao(inscricao.eventoId, inscricao.entrouNaFilaEm));
+      }
+    }
 
     return {
       ...result,
@@ -201,6 +220,7 @@ export class InscricaoService {
           createdAt: inscricao.createdAt,
           codigoCheckin: inscricao.codigoCheckin,
           checkinEm: inscricao.checkinEm,
+          posicaoNaFila: posicoes.get(inscricao.id) ?? null,
           minhaAvaliacao: avaliacao,
           podeAvaliar: encerrado && inscricao.status === 'CONFIRMADA',
           evento: serializeEvento(inscricao.evento),

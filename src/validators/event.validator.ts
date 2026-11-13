@@ -16,7 +16,16 @@ const eventoBaseSchema = z.object({
   tags: z.array(z.string().min(1)).max(10, 'No máximo 10 tags.').optional(),
   status: z.enum(EVENT_STATUS).optional(),
   comunidadeId: z.string().uuid('ID da comunidade inválido').nullable().optional(),
+  latitude: z.number().min(-90, 'Latitude inválida.').max(90, 'Latitude inválida.').nullable().optional(),
+  longitude: z.number().min(-180, 'Longitude inválida.').max(180, 'Longitude inválida.').nullable().optional(),
 });
+
+/** Coordenada vem em par: ou as duas (ou null nas duas), ou nenhuma. */
+const coordenadasEmPar = (data: { latitude?: number | null; longitude?: number | null }) =>
+  (data.latitude === undefined) === (data.longitude === undefined) &&
+  (data.latitude === null) === (data.longitude === null);
+
+const ERRO_COORDENADAS = { message: 'Informe latitude e longitude juntas.', path: ['latitude'] };
 
 /** Evento gratuito não pode ter preço maior que zero. Vale na criação e na edição. */
 const gratuitoSemPreco = (data: { gratuito?: boolean; preco?: number }) =>
@@ -29,6 +38,7 @@ const ERRO_GRATUITO = {
 
 export const createEventSchema = eventoBaseSchema
   .refine(gratuitoSemPreco, ERRO_GRATUITO)
+  .refine(coordenadasEmPar, ERRO_COORDENADAS)
   // Na criação dá para exigir o par completo: quem marca "pago" tem que informar
   // o valor. Na edição não dá, porque o preço pode já estar salvo no registro.
   .refine((data) => data.gratuito !== false || data.preco !== undefined, {
@@ -36,4 +46,7 @@ export const createEventSchema = eventoBaseSchema
     path: ['preco'],
   });
 
-export const updateEventSchema = eventoBaseSchema.partial().refine(gratuitoSemPreco, ERRO_GRATUITO);
+export const updateEventSchema = eventoBaseSchema
+  .partial()
+  .refine(gratuitoSemPreco, ERRO_GRATUITO)
+  .refine(coordenadasEmPar, ERRO_COORDENADAS);

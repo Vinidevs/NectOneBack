@@ -1,9 +1,17 @@
-import { EventRepository } from '../repositories/event.repository';
+import { EventRepository, type FiltrosEventos } from '../repositories/event.repository';
 import { InscricaoRepository } from '../repositories/inscricao.repository';
 import { AppError } from '../errors/AppError';
 import { ComunidadeRepository } from '../repositories/comunidade.repository';
 import { AvaliacaoRepository } from '../repositories/avaliacao.repository';
 import { NotificacaoService } from './notificacao.service';
+import { ListaEsperaService } from './listaEspera.service';
+import { caixaEnvolvente, distanciaKm, lerCoordenadas, type Coordenadas } from '../utils/geo';
+
+const DIA = 24 * 60 * 60 * 1000;
+/** Teto de eventos avaliados em memória nas ordenações por distância/popularidade. */
+const LIMITE_CANDIDATOS = 500;
+const ORDENACOES = ['data', 'distancia', 'populares'] as const;
+type Ordenacao = (typeof ORDENACOES)[number];
 
 const dataAviso = new Intl.DateTimeFormat('pt-BR', {
   day: '2-digit',
@@ -27,6 +35,8 @@ export interface CreateEventDTO {
   tags?: string[];
   status?: string;
   comunidadeId?: string | null;
+  latitude?: number | null;
+  longitude?: number | null;
   organizadorId: string;
 }
 
@@ -41,9 +51,18 @@ export interface ListEventsDTO {
   titulo?: string;
   search?: string;
   periodo?: string;
+  /** Localização de quem busca: calcula a distância de cada evento. */
+  lat?: string;
+  lng?: string;
+  /** Com lat/lng: só eventos até esse raio (km). */
+  raioKm?: string;
+  ordenar?: string;
+  gratuito?: string;
+  /** Só eventos sem limite ou com vaga sobrando. */
+  comVagas?: string;
 }
 
-function periodoValido(periodo?: string) {
+function periodoValido(periodo?: string): 'futuros' | 'passados' | undefined {
   return periodo === 'futuros' || periodo === 'passados' ? periodo : undefined;
 }
 
@@ -67,6 +86,7 @@ export class EventService {
   private avaliacaoRepository: AvaliacaoRepository;
   private comunidadeRepository: ComunidadeRepository;
   private notificacaoService: NotificacaoService;
+  private listaEspera: ListaEsperaService;
 
   constructor() {
     this.eventRepository = new EventRepository();
@@ -74,25 +94,39 @@ export class EventService {
     this.avaliacaoRepository = new AvaliacaoRepository();
     this.comunidadeRepository = new ComunidadeRepository();
     this.notificacaoService = new NotificacaoService();
+    this.listaEspera = new ListaEsperaService();
   }
 
   /**
-   * Junta aos eventos de uma página o número de inscritos e a média das
-   * avaliações (duas agregações para a página toda, nada de consulta por card).
+   * Junta aos eventos o que os cards precisam além do registro: inscritos,
+   * vagas, inscrições da última semana (selo "em alta"), média das avaliações
+   * e, com a localização de quem busca, a distância. Três agregações para a
+   * lista toda, nada de consulta por card.
    */
-  private async comResumo<T extends { id: string; preco?: unknown }>(eventos: T[]) {
+  async resumir<
+    T extends { id: string; preco?: unknown; capacidade: number | null; latitude: number | null; longitude: number | null },
+  >(eventos: T[], origem?: Coordenadas | null) {
     const ids = eventos.map((e) => e.id);
-    const [inscritos, avaliacoes] = await Promise.all([
+    const [inscritos, recentes, avaliacoes] = await Promise.all([
       this.eventRepository.countInscritosPorEventos(ids),
+      this.eventRepository.countInscritosPorEventos(ids, new Date(Date.now() - 7 * DIA)),
       this.avaliacaoRepository.resumoPorEventos(ids),
     ]);
 
-    return eventos.map((evento) => ({
-      ...serializeEvento(evento),
-      inscritos: inscritos.get(evento.id) ?? 0,
-      avaliacaoMedia: avaliacoes.get(evento.id)?.media ?? null,
-      totalAvaliacoes: avaliacoes.get(evento.id)?.total ?? 0,
-    }));
+    return eventos.map((evento) => {
+      const totalInscritos = inscritos.get(evento.id) ?? 0;
+      const temCoordenadas = evento.latitude !== null && evento.longitude !== null;
+      return {
+        ...serializeEvento(evento),
+        inscritos: totalInscritos,
+        vagasRestantes: evento.capacidade === null ? null : Math.max(evento.capacidade - totalInscritos, 0),
+        inscricoesRecentes: recentes.get(evento.id) ?? 0,
+        avaliacaoMedia: avaliacoes.get(evento.id)?.media ?? null,
+        totalAvaliacoes: avaliacoes.get(evento.id)?.total ?? 0,
+        distanciaKm:
+          origem && temCoordenadas ? distanciaKm(origem, { lat: evento.latitude!, lng: evento.longitude! }) : null,
+      };
+    });
   }
 
   async listLocais() {
@@ -146,6 +180,8 @@ export class EventService {
       preco: gratuito ? null : data.preco,
       tags: data.tags ?? [],
       status: data.status ?? 'published',
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
       comunidade: data.comunidadeId ? { connect: { id: data.comunidadeId } } : undefined,
       organizador: {
         connect: { id: data.organizadorId },
@@ -182,6 +218,11 @@ export class EventService {
 
     const isRegistered = minhaInscricao?.status === 'CONFIRMADA';
     const encerrado = event.dataHora.getTime() < Date.now();
+    const naFila = minhaInscricao?.status === 'LISTA_ESPERA' && minhaInscricao.entrouNaFilaEm;
+    const [listaDeEspera, posicaoNaFila] = await Promise.all([
+      this.inscricaoRepository.countNaFila(id),
+      naFila ? this.listaEspera.posicao(id, minhaInscricao.entrouNaFilaEm!) : null,
+    ]);
 
     return {
       ...serializeEvento(updated!),
@@ -190,6 +231,9 @@ export class EventService {
         event.capacidade === null ? null : Math.max(event.capacidade - inscritos, 0),
       isRegistered,
       encerrado,
+      listaDeEspera,
+      naListaDeEspera: Boolean(naFila),
+      posicaoNaFila,
       avaliacaoMedia: avaliacoes.media,
       totalAvaliacoes: avaliacoes.total,
       // Só para quem está logado e inscrito: o ingresso aparece direto no detalhe.
@@ -204,13 +248,22 @@ export class EventService {
     };
   }
 
+  /**
+   * Listagem pública. Ordenar por data usa a paginação do banco; distância,
+   * popularidade, "com vagas" e o raio exato dependem de números calculados,
+   * então os candidatos (até LIMITE_CANDIDATOS) são ordenados em memória.
+   */
   async listEvents(filters: ListEventsDTO = {}) {
     const page = Number(filters.page) > 0 ? Number(filters.page) : 1;
-    const pageSize = Number(filters.pageSize) > 0 ? Number(filters.pageSize) : 10;
+    const pageSize = Number(filters.pageSize) > 0 ? Math.min(Number(filters.pageSize), 100) : 10;
+    const origem = lerCoordenadas(filters.lat, filters.lng);
+    const raioKm = origem && Number(filters.raioKm) > 0 ? Math.min(Number(filters.raioKm), 500) : null;
+    const pedida = (ORDENACOES as readonly string[]).includes(filters.ordenar ?? '') ? (filters.ordenar as Ordenacao) : 'data';
+    // Sem localização não há distância: cai para data.
+    const ordenar: Ordenacao = pedida === 'distancia' && !origem ? 'data' : pedida;
+    const comVagas = filters.comVagas === 'true';
 
-    const result = await this.eventRepository.findAll({
-      page,
-      pageSize,
+    const filtros: FiltrosEventos = {
       // Listagem pública nunca mostra rascunho — só o dono vê, em /events/mine.
       status: 'published',
       categoria: filters.categoria,
@@ -221,9 +274,45 @@ export class EventService {
       titulo: filters.titulo,
       search: filters.search,
       periodo: periodoValido(filters.periodo),
-    });
+      gratuito: filters.gratuito === 'true',
+      caixa: origem && raioKm ? caixaEnvolvente(origem, raioKm) : undefined,
+    };
 
-    return { ...result, data: await this.comResumo(result.data) };
+    if (ordenar === 'data' && !comVagas && !raioKm) {
+      const result = await this.eventRepository.findAll({ page, pageSize, ...filtros });
+      return { ...result, data: await this.resumir(result.data, origem) };
+    }
+
+    const candidatos = await this.resumir(
+      await this.eventRepository.findCandidatos(filtros, LIMITE_CANDIDATOS),
+      origem,
+    );
+    const filtrados = candidatos.filter(
+      (e) =>
+        (!comVagas || e.vagasRestantes === null || e.vagasRestantes > 0) &&
+        (!raioKm || (e.distanciaKm !== null && e.distanciaKm <= raioKm)),
+    );
+
+    if (ordenar === 'distancia') {
+      // Sem coordenadas vai para o fim, na ordem de data.
+      filtrados.sort((x, y) => (x.distanciaKm ?? Infinity) - (y.distanciaKm ?? Infinity));
+    } else if (ordenar === 'populares') {
+      filtrados.sort(
+        (x, y) =>
+          y.inscricoesRecentes - x.inscricoesRecentes ||
+          y.inscritos - x.inscritos ||
+          x.dataHora.getTime() - y.dataHora.getTime(),
+      );
+    }
+
+    const total = filtrados.length;
+    return {
+      data: filtrados.slice((page - 1) * pageSize, page * pageSize),
+      page,
+      pageSize,
+      total,
+      totalPages: Math.ceil(total / pageSize),
+    };
   }
 
   async listMyEvents(organizadorId: string, filters: ListEventsDTO = {}) {
@@ -244,7 +333,7 @@ export class EventService {
       periodo: periodoValido(filters.periodo),
     });
 
-    return { ...result, data: await this.comResumo(result.data) };
+    return { ...result, data: await this.resumir(result.data) };
   }
 
   async updateEvent(id: string, data: Partial<CreateEventDTO>) {
@@ -265,6 +354,8 @@ export class EventService {
     if (data.imagemCapa !== undefined) updateData.imagemCapa = data.imagemCapa;
     if (data.tags !== undefined) updateData.tags = data.tags;
     if (data.status !== undefined) updateData.status = data.status;
+    if (data.latitude !== undefined) updateData.latitude = data.latitude;
+    if (data.longitude !== undefined) updateData.longitude = data.longitude;
 
     if (data.comunidadeId !== undefined) {
       if (data.comunidadeId) {
@@ -286,6 +377,14 @@ export class EventService {
 
     const atualizado = await this.eventRepository.update(id, updateData);
     this.avisarMudancas(event, atualizado);
+
+    // Mais vagas (ou capacidade removida) chamam quem está na lista de espera.
+    const abriuVaga =
+      data.capacidade !== undefined &&
+      (atualizado.capacidade === null || (event.capacidade !== null && atualizado.capacidade > event.capacidade));
+    if (abriuVaga || (event.status !== 'published' && atualizado.status === 'published')) {
+      await this.listaEspera.promover(id).catch((error) => console.error('Falha ao promover a fila:', error));
+    }
     return serializeEvento(atualizado);
   }
 

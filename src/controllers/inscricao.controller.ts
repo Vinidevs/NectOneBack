@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { z } from 'zod';
 import { InscricaoService } from '../services/inscricao.service';
+import { ListaEsperaService } from '../services/listaEspera.service';
 import { AppError } from '../errors/AppError';
 import {
   checkinSchema,
@@ -11,6 +12,7 @@ import {
 } from '../validators/inscricao.validator';
 
 const inscricaoService = new InscricaoService();
+const listaEspera = new ListaEsperaService();
 
 function validar<T extends z.ZodType>(schema: T, input: unknown): z.infer<T> {
   const result = schema.safeParse(input);
@@ -82,6 +84,25 @@ export class InscricaoController {
     try {
       const { id, inscricaoId } = validar(desfazerCheckinParamsSchema, req.params);
       res.status(200).json(await inscricaoService.desfazerCheckin(id, inscricaoId));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async joinWaitlist(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = validar(eventoIdParamSchema, req.params);
+      res.status(201).json(await listaEspera.entrar(id, usuarioLogado(req)));
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async leaveWaitlist(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { id } = validar(eventoIdParamSchema, req.params);
+      await listaEspera.sair(id, usuarioLogado(req));
+      res.status(204).send();
     } catch (error) {
       next(error);
     }

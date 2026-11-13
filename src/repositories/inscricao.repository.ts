@@ -10,7 +10,7 @@ interface FindByUserParams {
   usuarioId: string;
   page: number;
   pageSize: number;
-  status?: StatusInscricao;
+  status?: StatusInscricao | StatusInscricao[];
   periodo?: 'futuros' | 'passados';
 }
 
@@ -70,13 +70,19 @@ export class InscricaoRepository {
     });
   }
 
-  async create(eventoId: string, usuarioId: string): Promise<Inscricao> {
+  async create(eventoId: string, usuarioId: string, status: StatusInscricao = 'CONFIRMADA'): Promise<Inscricao> {
     // O código tem 31^8 combinações; colisão é rara, mas se o índice único
     // recusar, sorteia outro em vez de devolver 500.
     for (let tentativa = 0; ; tentativa++) {
       try {
         return await prisma.inscricao.create({
-          data: { eventoId, usuarioId, status: 'CONFIRMADA', codigoCheckin: gerarCodigoCheckin() },
+          data: {
+            eventoId,
+            usuarioId,
+            status,
+            codigoCheckin: gerarCodigoCheckin(),
+            entrouNaFilaEm: status === 'LISTA_ESPERA' ? new Date() : null,
+          },
         });
       } catch (error) {
         const colisaoDeCodigo =
@@ -116,10 +122,29 @@ export class InscricaoRepository {
     });
   }
 
+  /** Sair da fila (confirmando ou cancelando) apaga a posição nela. */
   async updateStatus(id: string, status: StatusInscricao): Promise<Inscricao> {
     return prisma.inscricao.update({
       where: { id },
-      data: { status },
+      data: { status, ...(status !== 'LISTA_ESPERA' && { entrouNaFilaEm: null }) },
+    });
+  }
+
+  /** Reaproveita a linha (cancelada) para entrar no fim da fila. */
+  async entrarNaFila(id: string): Promise<Inscricao> {
+    return prisma.inscricao.update({
+      where: { id },
+      data: { status: 'LISTA_ESPERA', entrouNaFilaEm: new Date(), checkinEm: null },
+    });
+  }
+
+  async countNaFila(eventoId: string): Promise<number> {
+    return prisma.inscricao.count({ where: { eventoId, status: 'LISTA_ESPERA' } });
+  }
+
+  async countNaFilaAntesDe(eventoId: string, entrouEm: Date): Promise<number> {
+    return prisma.inscricao.count({
+      where: { eventoId, status: 'LISTA_ESPERA', entrouNaFilaEm: { lt: entrouEm } },
     });
   }
 
@@ -153,7 +178,7 @@ export class InscricaoRepository {
     const agora = new Date();
     const where: Prisma.InscricaoWhereInput = { usuarioId };
 
-    if (status) where.status = status;
+    if (status) where.status = Array.isArray(status) ? { in: status } : status;
     if (periodo === 'futuros') where.evento = { dataHora: { gte: agora } };
     if (periodo === 'passados') where.evento = { dataHora: { lt: agora } };
 

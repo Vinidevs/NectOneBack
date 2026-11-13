@@ -102,10 +102,11 @@ Cria um organizador (`demo@nectone.com`), participantes (`participante@nectone.c
 | Módulo | Método e rota | Quem pode |
 |---|---|---|
 | Autenticação | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/forgot-password`, `POST /auth/reset-password` | público / logado |
-| Eventos | `GET /events` (filtros: `search`, `categoria`, `local`, `dataInicio`, `dataFim`, `periodo=futuros\|passados`), `GET /events/locations`, `GET /events/:id` | público |
+| Eventos | `GET /events` (filtros: `search`, `categoria`, `local`, `dataInicio`, `dataFim`, `periodo=futuros\|passados`, `gratuito`, `comVagas`, `lat`+`lng`+`raioKm`, `ordenar=data\|distancia\|populares`), `GET /events/locations`, `GET /events/recommended` (Para você, com o motivo), `GET /events/:id` | público |
 | | `POST /events`, `GET /events/mine` | organizador |
 | | `PUT /events/:id`, `DELETE /events/:id` | organizador dono |
 | Inscrições | `POST /events/:id/register`, `DELETE /events/:id/register`, `GET /users/me/registrations` | logado |
+| Lista de espera | `POST`/`DELETE /events/:id/waitlist` (promoção automática quando abre vaga) | logado |
 | | `GET /events/:id/participants` (`busca` por nome/e-mail) | organizador dono |
 | Check-in | `POST /events/:id/checkin` (`{ codigo }` do QR Code ou `{ inscricaoId }`), `DELETE /events/:id/checkin/:inscricaoId` | organizador dono |
 | Avaliações | `GET /events/:id/reviews` | público |
@@ -130,3 +131,9 @@ O agendador (`src/jobs/agendador.ts`) roda junto com a API a cada `JOBS_INTERVAL
 ## CI
 
 `.github/workflows/ci.yml` roda a cada push em `main`/`dev` e em PRs: sobe um Postgres, aplica as migrations num banco limpo (pega migration duplicada), checa tipos, roda os testes e o build.
+
+## Descoberta
+
+- **Perto de mim**: eventos guardam `latitude`/`longitude` (marcadas no mapa pelo organizador). Com `lat`/`lng` na busca, cada evento volta com `distanciaKm` (Haversine); `raioKm` corta pelo raio, com pré-filtro por caixa no banco.
+- **Para você** (`GET /events/recommended`): pontua os próximos eventos por comunidades seguidas, categorias e tags do histórico, distância, inscrições da semana e urgência, e devolve o motivo mais forte de cada um.
+- **Ordenações em memória**: distância, popularidade, "com vagas" e raio avaliam até 500 candidatos já filtrados no banco e paginam depois.

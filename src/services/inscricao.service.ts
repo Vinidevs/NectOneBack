@@ -10,6 +10,18 @@ import { normalizarCodigoCheckin } from '../utils/codigoCheckin';
 import { AvaliacaoRepository } from '../repositories/avaliacao.repository';
 import { NotificacaoService } from './notificacao.service';
 import { ListaEsperaService } from './listaEspera.service';
+import { asaasConfigurado, criarCobrancaIngresso, documentoValido, removerCobranca } from './asaas.service';
+import { prisma } from '../config/prisma';
+
+/** Prazo da fatura do ingresso: até o dia do evento, no máximo 3 dias. */
+function vencimentoFatura(dataEvento: Date): Date {
+  const limite = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+  return dataEvento < limite ? new Date(Math.max(dataEvento.getTime(), Date.now())) : limite;
+}
+
+function eventoPago(evento: Evento): boolean {
+  return !evento.gratuito && evento.preco !== null && Number(evento.preco) > 0;
+}
 
 export interface ListMyRegistrationsDTO {
   page: number;
@@ -40,7 +52,7 @@ export class InscricaoService {
     this.listaEspera = new ListaEsperaService();
   }
 
-  async inscrever(eventoId: string, usuarioId: string) {
+  async inscrever(eventoId: string, usuarioId: string, cpf?: string) {
     const evento = await this.eventRepository.findById(eventoId);
     if (!evento) throw new AppError('Evento não encontrado', 404);
 
@@ -58,11 +70,17 @@ export class InscricaoService {
     if (existente?.status === 'CONFIRMADA') {
       throw new AppError('Você já está inscrito neste evento', 409);
     }
+    // Já tem fatura aberta: devolve a mesma, em vez de gerar outra cobrança.
+    if (existente?.status === 'PENDENTE_PAGAMENTO' && existente.checkoutUrl) {
+      return existente;
+    }
 
     if (evento.capacidade !== null) {
       const confirmadas = await this.inscricaoRepository.countConfirmadas(eventoId);
       if (confirmadas >= evento.capacidade) throw new AppError('Vagas esgotadas', 409);
     }
+
+    if (eventoPago(evento)) return this.inscreverComPagamento(evento, usuarioId, existente?.id, cpf);
 
     // Cancelar só muda o status, então quem volta reaproveita a mesma linha
     // (o índice único em eventoId+usuarioId não deixa criar outra).
@@ -70,22 +88,88 @@ export class InscricaoService {
       ? await this.inscricaoRepository.updateStatus(existente.id, 'CONFIRMADA')
       : await this.inscricaoRepository.create(eventoId, usuarioId);
 
+    this.avisarConfirmacao(usuarioId, evento, inscricao.codigoCheckin);
+    return inscricao;
+  }
+
+  /**
+   * Evento pago: a inscrição nasce PENDENTE_PAGAMENTO com a fatura da Asaas e
+   * só vira CONFIRMADA quando o webhook avisa que o pagamento entrou.
+   */
+  private async inscreverComPagamento(evento: Evento, usuarioId: string, existenteId: string | undefined, cpf?: string) {
+    if (!asaasConfigurado()) {
+      throw new AppError('Pagamentos indisponíveis no momento. Tente novamente mais tarde.', 503);
+    }
+
+    const usuario = await this.userRepository.findById(usuarioId);
+    if (!usuario) throw new AppError('Utilizador não encontrado', 404);
+
+    const documento = (cpf ?? usuario.cpf ?? '').replace(/\D/g, '');
+    if (!documento) {
+      throw new AppError('Informe seu CPF para gerar o pagamento.', 400, { cpf: ['Informe seu CPF.'] });
+    }
+    if (!documentoValido(documento)) {
+      throw new AppError('CPF inválido.', 400, { cpf: ['CPF inválido.'] });
+    }
+    if (documento !== usuario.cpf) await this.userRepository.update(usuarioId, { cpf: documento });
+
+    const pendente = existenteId
+      ? await this.inscricaoRepository.updateStatus(existenteId, 'PENDENTE_PAGAMENTO')
+      : await this.inscricaoRepository.create(evento.id, usuarioId, 'PENDENTE_PAGAMENTO');
+
+    try {
+      const cobranca = await criarCobrancaIngresso({
+        usuario: { id: usuario.id, name: usuario.name, email: usuario.email, cpf: documento },
+        valor: Number(evento.preco),
+        descricao: `Ingresso: ${evento.titulo}`.slice(0, 500),
+        inscricaoId: pendente.id,
+        vencimento: vencimentoFatura(evento.dataHora),
+      });
+      return prisma.inscricao.update({
+        where: { id: pendente.id },
+        data: { asaasPaymentId: cobranca.id, checkoutUrl: cobranca.invoiceUrl },
+      });
+    } catch (error) {
+      await this.inscricaoRepository.updateStatus(pendente.id, 'CANCELADA');
+      console.error('[Asaas] Falha ao criar cobrança:', error);
+      const detalhe = error instanceof Error ? error.message : '';
+      throw new AppError(`Não foi possível gerar o pagamento. ${detalhe}`.trim(), 502);
+    }
+  }
+
+  /** Chamado pelo webhook da Asaas quando o pagamento entra. */
+  async confirmarPagamento(inscricaoId: string, paymentId: string, valor: number) {
+    const inscricao = await prisma.inscricao.update({
+      where: { id: inscricaoId },
+      data: { status: 'CONFIRMADA', asaasPaymentId: paymentId, valorPago: valor, pagoEm: new Date(), checkoutUrl: null },
+      include: { evento: true },
+    });
+    this.avisarConfirmacao(inscricao.usuarioId, inscricao.evento, inscricao.codigoCheckin);
+    return inscricao;
+  }
+
+  private avisarConfirmacao(usuarioId: string, evento: Evento, codigoCheckin: string) {
     // Sem await: SMTP fora do ar não pode atrasar nem derrubar a inscrição.
-    void this.enviarEmailConfirmacao(usuarioId, evento, inscricao.codigoCheckin);
+    void this.enviarEmailConfirmacao(usuarioId, evento, codigoCheckin);
     void this.notificacaoService.notificar([usuarioId], {
       tipo: 'inscricao',
       titulo: 'Inscrição confirmada',
       mensagem: `Sua vaga em ${evento.titulo} está garantida. O ingresso fica em Minhas inscrições.`,
       link: '/pages/minhas-inscricoes',
     });
-
-    return inscricao;
   }
 
   async cancelar(eventoId: string, usuarioId: string): Promise<void> {
     const inscricao = await this.inscricaoRepository.findByEventoEUsuario(eventoId, usuarioId);
-    if (!inscricao || inscricao.status !== 'CONFIRMADA') {
+    if (!inscricao || (inscricao.status !== 'CONFIRMADA' && inscricao.status !== 'PENDENTE_PAGAMENTO')) {
       throw new AppError('Inscrição não encontrada', 404);
+    }
+
+    // Desistiu antes de pagar: só apaga a fatura, não havia vaga confirmada.
+    if (inscricao.status === 'PENDENTE_PAGAMENTO') {
+      await prisma.inscricao.update({ where: { id: inscricao.id }, data: { status: 'CANCELADA', checkoutUrl: null } });
+      if (inscricao.asaasPaymentId) void removerCobranca(inscricao.asaasPaymentId);
+      return;
     }
 
     await this.inscricaoRepository.updateStatus(inscricao.id, 'CANCELADA');
@@ -220,6 +304,8 @@ export class InscricaoService {
           createdAt: inscricao.createdAt,
           codigoCheckin: inscricao.codigoCheckin,
           checkinEm: inscricao.checkinEm,
+          checkoutUrl: inscricao.status === 'PENDENTE_PAGAMENTO' ? inscricao.checkoutUrl : null,
+          valorPago: inscricao.valorPago === null ? null : Number(inscricao.valorPago),
           posicaoNaFila: posicoes.get(inscricao.id) ?? null,
           minhaAvaliacao: avaliacao,
           podeAvaliar: encerrado && inscricao.status === 'CONFIRMADA',

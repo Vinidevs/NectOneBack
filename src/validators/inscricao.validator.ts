@@ -37,7 +37,12 @@ export const minhasInscricoesQuerySchema = z.object({
   status: z
     .string()
     .transform((valor) => valor.toUpperCase().split(',').map((s) => s.trim()))
-    .pipe(z.array(z.enum(['CONFIRMADA', 'CANCELADA', 'LISTA_ESPERA'])).min(1))
+    .pipe(z.array(z.enum(['CONFIRMADA', 'CANCELADA', 'LISTA_ESPERA', 'PENDENTE_PAGAMENTO'])).min(1))
     .optional(),
   periodo: z.enum(['futuros', 'passados']).optional(),
+});
+
+/** Corpo opcional da inscrição: o CPF só é pedido em evento pago, na primeira compra. */
+export const inscricaoBodySchema = z.object({
+  cpf: z.string().trim().max(20).optional(),
 });

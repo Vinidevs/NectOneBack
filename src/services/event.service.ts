@@ -242,6 +242,11 @@ export class EventService {
           ? { codigoCheckin: minhaInscricao.codigoCheckin, checkinEm: minhaInscricao.checkinEm }
           : null,
       podeAvaliar: isRegistered && encerrado,
+      // Evento pago com fatura aberta: o botão vira "Pagar agora".
+      pagamentoPendente:
+        minhaInscricao?.status === 'PENDENTE_PAGAMENTO' && minhaInscricao.checkoutUrl
+          ? { checkoutUrl: minhaInscricao.checkoutUrl }
+          : null,
       minhaAvaliacao: minhaAvaliacao
         ? { nota: minhaAvaliacao.nota, comentario: minhaAvaliacao.comentario }
         : null,

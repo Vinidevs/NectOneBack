@@ -7,6 +7,7 @@ import {
   checkinSchema,
   desfazerCheckinParamsSchema,
   eventoIdParamSchema,
+  inscricaoBodySchema,
   minhasInscricoesQuerySchema,
   participantesQuerySchema,
 } from '../validators/inscricao.validator';
@@ -32,7 +33,8 @@ export class InscricaoController {
   async register(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { id } = validar(eventoIdParamSchema, req.params);
-      const inscricao = await inscricaoService.inscrever(id, usuarioLogado(req));
+      const { cpf } = validar(inscricaoBodySchema, req.body ?? {});
+      const inscricao = await inscricaoService.inscrever(id, usuarioLogado(req), cpf);
       res.status(201).json(inscricao);
     } catch (error) {
       next(error);

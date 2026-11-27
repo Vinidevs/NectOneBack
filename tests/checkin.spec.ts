@@ -103,7 +103,12 @@ describe('Check-in por QR Code', () => {
     expect(res.body.usuario).toMatchObject({ id: participanteId, name: 'Participante Checkin' });
     expect(res.body.checkinEm).toBeTruthy();
 
-    const notificacao = await prisma.notificacao.findFirst({ where: { usuarioId: participanteId, tipo: 'checkin' } });
+    // A notificação é gravada sem await depois da resposta: espera ela assentar.
+    let notificacao = null;
+    for (let i = 0; i < 50 && !notificacao; i++) {
+      notificacao = await prisma.notificacao.findFirst({ where: { usuarioId: participanteId, tipo: 'checkin' } });
+      if (!notificacao) await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     expect(notificacao).not.toBeNull();
   });
 

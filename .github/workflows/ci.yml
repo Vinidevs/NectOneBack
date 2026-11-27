@@ -49,3 +49,26 @@ jobs:
       - run: npx tsc --noEmit
       - run: npm test
       - run: npm run build
+
+  # Push na main com o CI verde: atualiza o back na VPS.
+  deploy:
+    name: Deploy na VPS
+    needs: testes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency:
+      group: deploy-back
+      cancel-in-progress: false
+
+    steps:
+      - name: Atualizar container via SSH
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          echo "$VPS_SSH_KEY" > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          echo "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          # A chave só tem permissão de rodar o deploy.sh (forced command no servidor).
+          ssh -i ~/.ssh/deploy root@"$VPS_HOST" back

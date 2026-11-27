@@ -12,6 +12,8 @@ enum StatusInscricao {
   CANCELADA
   // Evento lotado: a pessoa espera uma vaga e é promovida sozinha quando alguém cancela.
   LISTA_ESPERA
+  // Evento pago: a vaga só é confirmada quando a Asaas avisa (webhook) que o pagamento entrou.
+  PENDENTE_PAGAMENTO
 }
 
 model Inscricao {
@@ -33,6 +35,13 @@ model Inscricao {
   // Ordem da lista de espera (quem entrou primeiro é promovido primeiro).
   entrouNaFilaEm        DateTime? @map("entrou_na_fila_em")
 
+  // Pagamento (eventos pagos, via Asaas). checkoutUrl é a fatura hospedada
+  // onde a pessoa escolhe Pix, cartão ou boleto; some quando o pagamento entra.
+  asaasPaymentId String?   @unique @map("asaas_payment_id")
+  checkoutUrl    String?   @map("checkout_url")
+  valorPago      Decimal?  @map("valor_pago") @db.Decimal(10, 2)
+  pagoEm         DateTime? @map("pago_em")
+
   // O banco garante que ninguém se inscreve duas vezes no mesmo evento. Cancelar
   // não apaga o registro, só muda o status, então reinscrever reativa a linha.
   @@unique([eventoId, usuarioId])
@@ -49,6 +58,9 @@ model User {
   updatedAt              DateTime  @updatedAt
   resetPasswordTokenHash String?
   resetPasswordExpiresAt DateTime?
+  // Exigido pela Asaas para gerar cobrança; pedido só na primeira compra.
+  cpf                    String?
+  asaasCustomerId        String?
 
   eventos    Evento[]
   inscricoes Inscricao[]
@@ -164,4 +176,19 @@ model Notificacao {
 
   @@index([usuarioId, createdAt])
   @@map("notificacoes")
+}
+
+/// Log bruto dos webhooks da Asaas, para auditar e reprocessar se algo falhar.
+model PagamentoEvento {
+  id         String   @id @default(uuid())
+  provider   String   @default("asaas")
+  tipo       String
+  paymentId  String?  @map("payment_id")
+  payload    Json
+  processado Boolean  @default(false)
+  erro       String?
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([paymentId])
+  @@map("pagamento_eventos")
 }

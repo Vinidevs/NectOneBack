@@ -7,6 +7,7 @@ import comunidadeRoutes from './comunidade.routes'
 import uploadRoutes from './upload.routes'
 import notificacaoRoutes from './notificacao.routes'
 import dashboardRoutes from './dashboard.routes'
+import webhookRoutes from './webhook.routes'
 
 export const routes = Router()
 
@@ -17,3 +18,4 @@ routes.use(comunidadeRoutes)
 routes.use(uploadRoutes)
 routes.use(notificacaoRoutes)
 routes.use(dashboardRoutes)
+routes.use(webhookRoutes)

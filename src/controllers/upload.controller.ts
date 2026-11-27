@@ -1,10 +1,8 @@
 import { randomUUID } from 'node:crypto'
-import fs from 'node:fs/promises'
-import path from 'node:path'
 import type { NextFunction, Request, Response } from 'express'
 
 import { env } from '../config/env'
-import { UPLOADS_DIR } from '../config/uploads'
+import { salvarImagem } from '../config/storage'
 import { AppError } from '../errors/AppError'
 
 /**
@@ -32,10 +30,9 @@ export class UploadController {
       if (!extensao) throw new AppError('Envie uma imagem JPG, PNG ou WebP.', 400)
 
       const nome = `${randomUUID()}.${extensao}`
-      await fs.writeFile(path.join(UPLOADS_DIR, nome), req.file.buffer)
-
       const base = env.PUBLIC_URL ?? `${req.protocol}://${req.get('host')}`
-      res.status(201).json({ url: `${base.replace(/\/$/, '')}/uploads/${nome}` })
+      const url = await salvarImagem(nome, req.file.buffer, extensao, base)
+      res.status(201).json({ url })
     } catch (error) {
       next(error)
     }

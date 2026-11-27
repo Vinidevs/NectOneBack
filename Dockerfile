@@ -20,6 +20,8 @@ COPY --from=builder /app/dist ./dist
 COPY --from=builder /app/src ./src
 COPY --from=builder /app/prisma ./prisma
 COPY package*.json prisma.config.ts tsconfig.json ./
-RUN mkdir -p uploads
+# Sem root: o processo roda como o usuário "node" da imagem.
+RUN mkdir -p uploads && chown node:node uploads
+USER node
 EXPOSE 3333
 CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]

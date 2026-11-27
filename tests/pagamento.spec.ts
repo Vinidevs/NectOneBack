@@ -14,6 +14,8 @@ const TOKEN_WEBHOOK = 'token-de-teste-webhook';
 /** Simula a API da Asaas: customer, cobrança e remoção. */
 function mockAsaas() {
   const chamadas: { url: string; method: string; body: unknown }[] = [];
+  // Cobranças "na Asaas": o webhook consulta GET /payments/:id antes de agir.
+  const cobrancas = new Map<string, { id: string; value: number; externalReference: string; status: string }>();
   const fetchMock = jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
     const url = String(input);
     const method = init?.method ?? 'GET';
@@ -22,12 +24,24 @@ function mockAsaas() {
       new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
     if (url.endsWith('/customers')) return json(200, { id: 'cus_teste' });
     if (url.endsWith('/payments') && method === 'POST') {
-      return json(200, { id: `pay_${Math.random().toString(36).slice(2)}`, invoiceUrl: 'https://www.asaas.com/i/teste', status: 'PENDING' });
+      const body = JSON.parse(String(init?.body)) as { value: number; externalReference: string };
+      const cobranca = { id: `pay_${Math.random().toString(36).slice(2)}`, value: body.value, externalReference: body.externalReference, status: 'PENDING' };
+      cobrancas.set(cobranca.id, cobranca);
+      return json(200, { ...cobranca, invoiceUrl: 'https://www.asaas.com/i/teste' });
+    }
+    const consulta = url.match(/\/payments\/([^/?]+)$/);
+    if (consulta && method === 'GET') {
+      const cobranca = cobrancas.get(decodeURIComponent(consulta[1]));
+      return cobranca ? json(200, cobranca) : json(404, { errors: [{ code: 'not_found', description: 'não existe' }] });
     }
     if (url.includes('/payments/') && method === 'DELETE') return json(200, { deleted: true });
     return json(404, { errors: [{ code: 'not_found', description: 'não mockado' }] });
   });
-  return { chamadas, fetchMock };
+  /** Muda o status da cobrança "na Asaas" (simula o pagamento ou o estorno). */
+  const marcar = (id: string, status: string) => {
+    cobrancas.get(id)!.status = status;
+  };
+  return { chamadas, fetchMock, marcar };
 }
 
 describe('Inscrição em evento pago (Asaas)', () => {
@@ -109,7 +123,7 @@ describe('Inscrição em evento pago (Asaas)', () => {
   });
 
   it('gera a cobrança, deixa a inscrição pendente e o webhook confirma a vaga', async () => {
-    const { chamadas } = mockAsaas();
+    const { chamadas, marcar } = mockAsaas();
     const evento = await criarEventoPago(10);
 
     const res = await request(app)
@@ -135,6 +149,15 @@ describe('Inscrição em evento pago (Asaas)', () => {
     const deNovo = await request(app).post(`/events/${evento.id}/register`).set('Authorization', `Bearer ${tokenParticipante}`);
     expect(deNovo.body.id).toBe(res.body.id);
     expect(chamadas.filter((c) => c.url.endsWith('/payments')).length).toBe(1);
+
+    // Webhook com token válido mas cobrança ainda não paga na Asaas: não confirma.
+    await request(app)
+      .post('/webhooks/asaas')
+      .set('asaas-access-token', TOKEN_WEBHOOK)
+      .send({ event: 'PAYMENT_RECEIVED', payment: { id: res.body.asaasPaymentId, customer: 'x', value: 25, billingType: 'PIX', status: 'RECEIVED', externalReference: res.body.id } });
+    expect((await prisma.inscricao.findUnique({ where: { id: res.body.id } }))?.status).toBe('PENDENTE_PAGAMENTO');
+
+    marcar(res.body.asaasPaymentId, 'RECEIVED');
 
     // Webhook sem token é recusado.
     const semToken = await request(app).post('/webhooks/asaas').send({ event: 'PAYMENT_RECEIVED' });
@@ -173,13 +196,21 @@ describe('Inscrição em evento pago (Asaas)', () => {
   });
 
   it('reembolso pelo webhook cancela a inscrição confirmada', async () => {
-    mockAsaas();
+    const { marcar } = mockAsaas();
     await prisma.user.update({ where: { id: participanteId }, data: { cpf: CPF_VALIDO } });
     const evento = await criarEventoPago();
     const res = await request(app).post(`/events/${evento.id}/register`).set('Authorization', `Bearer ${tokenParticipante}`);
     const pagamento = { id: res.body.asaasPaymentId, customer: 'cus_teste', value: 25, billingType: 'PIX', status: 'RECEIVED', externalReference: res.body.id };
 
+    marcar(pagamento.id, 'CONFIRMED');
     await request(app).post('/webhooks/asaas').set('asaas-access-token', TOKEN_WEBHOOK).send({ event: 'PAYMENT_CONFIRMED', payment: pagamento });
+    expect((await prisma.inscricao.findUnique({ where: { id: res.body.id } }))?.status).toBe('CONFIRMADA');
+
+    // Estorno "falso" (a Asaas diz que segue paga): ignora.
+    await request(app).post('/webhooks/asaas').set('asaas-access-token', TOKEN_WEBHOOK).send({ event: 'PAYMENT_REFUNDED', payment: pagamento });
+    expect((await prisma.inscricao.findUnique({ where: { id: res.body.id } }))?.status).toBe('CONFIRMADA');
+
+    marcar(pagamento.id, 'REFUNDED');
     await request(app).post('/webhooks/asaas').set('asaas-access-token', TOKEN_WEBHOOK).send({ event: 'PAYMENT_REFUNDED', payment: pagamento });
 
     expect((await prisma.inscricao.findUnique({ where: { id: res.body.id } }))?.status).toBe('CANCELADA');

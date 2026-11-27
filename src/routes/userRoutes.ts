@@ -2,12 +2,13 @@ import { Router } from 'express';
 import { UserController } from '../controllers/UserController';
 import { InscricaoController } from '../controllers/inscricao.controller';
 import { authMiddleware } from '../middlewares/authMiddleware';
+import { limiteContaSensivel, limiteLogin } from '../middlewares/rateLimit';
 
 const userRoutes = Router();
 const userController = new UserController();
 const inscricaoController = new InscricaoController();
 
-userRoutes.post('/auth/register', async (req, res, next) => {
+userRoutes.post('/auth/register', limiteContaSensivel, async (req, res, next) => {
   try {
     await userController.register(req, res);
   } catch (err) {
@@ -15,7 +16,7 @@ userRoutes.post('/auth/register', async (req, res, next) => {
   }
 });
 
-userRoutes.post('/auth/login', async (req, res, next) => {
+userRoutes.post('/auth/login', limiteLogin, async (req, res, next) => {
   try {
     await userController.login(req, res);
   } catch (err) {
@@ -31,7 +32,7 @@ userRoutes.get('/auth/me', authMiddleware, async (req, res, next) => {
   }
 });
 
-userRoutes.post('/auth/forgot-password', async (req, res, next) => {
+userRoutes.post('/auth/forgot-password', limiteContaSensivel, async (req, res, next) => {
   try {
     await userController.forgotPassword(req, res);
   } catch (err) {
@@ -39,7 +40,7 @@ userRoutes.post('/auth/forgot-password', async (req, res, next) => {
   }
 });
 
-userRoutes.post('/auth/reset-password', async (req, res, next) => {
+userRoutes.post('/auth/reset-password', limiteContaSensivel, async (req, res, next) => {
   try {
     await userController.resetPassword(req, res);
   } catch (err) {

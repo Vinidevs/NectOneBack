@@ -148,7 +148,8 @@ describe('Notificações', () => {
       await prisma.notificacao.deleteMany({ where: { usuarioId: participanteId } });
       for (let i = 1; i <= 3; i++) {
         await prisma.notificacao.create({
-          data: { usuarioId: participanteId, tipo: 'teste', titulo: `Aviso ${i}`, mensagem: `Mensagem ${i}` },
+          // createdAt explícito: criadas no mesmo milissegundo, a ordem empatava.
+          data: { usuarioId: participanteId, tipo: 'teste', titulo: `Aviso ${i}`, mensagem: `Mensagem ${i}`, createdAt: new Date(Date.now() - (4 - i) * 1000) },
         });
       }
     });

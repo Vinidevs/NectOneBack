@@ -1,5 +1,5 @@
 import { prisma } from '../config/prisma'
-import { AsaasWebhookPayload } from './asaas.service'
+import { AsaasWebhookPayload, buscarCobranca } from './asaas.service'
 import { InscricaoService } from './inscricao.service'
 import { ListaEsperaService } from './listaEspera.service'
 
@@ -45,7 +45,17 @@ export class PagamentoService {
       case 'PAYMENT_CONFIRMED':
       case 'PAYMENT_RECEIVED':
         if (inscricao.status === 'PENDENTE_PAGAMENTO') {
-          await this.inscricaoService.confirmarPagamento(inscricao.id, payment.id, payment.value)
+          // Não confia no payload: confere na Asaas que a cobrança é desta
+          // inscrição, foi paga e tem o valor do ingresso. Um token de webhook
+          // vazado, sozinho, não confirma ninguém.
+          const real = await buscarCobranca(payment.id)
+          const evento = await prisma.evento.findUnique({ where: { id: inscricao.eventoId }, select: { preco: true } })
+          const pago = ['CONFIRMED', 'RECEIVED', 'RECEIVED_IN_CASH'].includes(real.status)
+          const valorOk = evento?.preco != null && real.value + 0.001 >= Number(evento.preco)
+          if (real.externalReference !== inscricao.id || !pago || !valorOk) {
+            throw new Error(`Cobrança ${payment.id} não confere (status ${real.status}, valor ${real.value}, ref ${real.externalReference})`)
+          }
+          await this.inscricaoService.confirmarPagamento(inscricao.id, real.id, real.value)
         }
         return
 
@@ -62,6 +72,11 @@ export class PagamentoService {
       case 'PAYMENT_CHARGEBACK_REQUESTED':
       case 'PAYMENT_CHARGEBACK_DONE':
         if (inscricao.status === 'CONFIRMADA') {
+          const real = await buscarCobranca(payment.id)
+          const estornada = ['REFUNDED', 'REFUND_REQUESTED', 'CHARGEBACK_REQUESTED', 'CHARGEBACK_DISPUTE', 'AWAITING_CHARGEBACK_REVERSAL']
+          if (real.externalReference !== inscricao.id || !estornada.includes(real.status)) {
+            throw new Error(`Estorno de ${payment.id} não confere (status ${real.status})`)
+          }
           await prisma.inscricao.update({ where: { id: inscricao.id }, data: { status: 'CANCELADA' } })
           await this.listaEspera.promover(inscricao.eventoId).catch((e) => console.error(e))
         }

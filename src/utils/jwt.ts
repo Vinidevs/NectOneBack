@@ -8,6 +8,7 @@ export interface JwtPayload {
 
 export function generateToken(payload: JwtPayload): string {
   const options: SignOptions = {
+    algorithm: 'HS256',
     expiresIn: env.JWT_EXPIRES_IN as SignOptions['expiresIn'],
   };
 
@@ -15,5 +16,6 @@ export function generateToken(payload: JwtPayload): string {
 }
 
 export function verifyToken(token: string): JwtPayload {
-  return jwt.verify(token, env.JWT_SECRET as jwt.Secret) as JwtPayload;
+  // Algoritmo fixo: não aceita token com outro alg no cabeçalho.
+  return jwt.verify(token, env.JWT_SECRET as jwt.Secret, { algorithms: ['HS256'] }) as JwtPayload;
 }

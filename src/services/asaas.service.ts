@@ -128,6 +128,11 @@ export async function criarCobrancaIngresso(params: {
   )
 }
 
+/** Busca a cobrança direto na Asaas (fonte da verdade, independente do payload do webhook). */
+export async function buscarCobranca(paymentId: string): Promise<AsaasPaymentObject> {
+  return asaasRequest<AsaasPaymentObject>(`/payments/${encodeURIComponent(paymentId)}`)
+}
+
 /** Apaga uma cobrança ainda não paga (desistência antes de pagar). Falha silenciosa: só limpeza. */
 export async function removerCobranca(paymentId: string): Promise<void> {
   try {

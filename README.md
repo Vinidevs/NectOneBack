@@ -2,7 +2,7 @@
 
 API REST da plataforma NectOne (organização e descoberta de eventos e comunidades).
 
-> Este repositório contém apenas a **configuração inicial** do projeto (arquitetura, tooling, banco de dados, autenticação e e-mail). As funcionalidades do produto (Autenticação, Eventos, Inscrições, Comunidades, Dashboard) ainda serão implementadas nos próximos sprints.
+Funcionalidades implementadas: autenticação, eventos (com descoberta por geolocalização e recomendações), inscrições, lista de espera, check-in por QR Code, avaliações, comunidades, notificações, dashboard do organizador, upload de imagens (MinIO/S3) e pagamento de eventos pagos (Asaas).
 
 ## Stack e versões
 
@@ -40,12 +40,14 @@ src/
   utils/          # jwt, hash de senha, helpers
   types/          # augmentações de tipos (ex: Request.user)
 prisma/
-  schema.prisma   # modelos do banco (ainda vazio — só o generator/datasource)
+  schema.prisma   # modelos do banco (User, Evento, Inscricao, Comunidade, Avaliacao, Notificacao, PagamentoEvento...)
+  migrations/     # histórico de migrations
+  seed.ts         # dados de demonstração
 tests/
   *.test.ts       # Jest + Supertest
 ```
 
-O único fluxo já implementado ponta a ponta é `GET /health`, que existe só para provar que a stack inteira (Express → Prisma → Postgres) está funcionando.
+`GET /health` confirma que a stack inteira (Express → Prisma → Postgres) está de pé.
 
 ## Como rodar localmente
 
@@ -67,6 +69,10 @@ No pgAdmin4, crie um banco chamado `nectone` (ou o nome que preferir) na sua ins
 cp .env.example .env
 ```
 Ajuste `DATABASE_URL` com o usuário, senha, porta e nome do banco configurados no seu pgAdmin4, e preencha `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER` e `SMTP_PASS` com as credenciais reais da conta de e-mail usada para envio.
+
+Variáveis opcionais (ver `src/config/env.ts`):
+- `S3_ENDPOINT`, `S3_PORT`, `S3_USE_SSL`, `S3_ACCESS_KEY`, `S3_SECRET_KEY`, `S3_BUCKET`, `S3_PUBLIC_URL`: storage MinIO/S3 das imagens. Sem `S3_ENDPOINT`, as imagens vão para a pasta local `uploads/`.
+- `ASAAS_API_KEY`, `ASAAS_API_BASE_URL`, `ASAAS_WEBHOOK_TOKEN`: pagamento de eventos pagos. Sem a chave, a inscrição em evento pago responde 503.
 
 ### 4. Gerar o Prisma Client e aplicar migrations
 ```bash
@@ -93,9 +99,26 @@ npm run prisma:studio   # abre o Prisma Studio
 ```bash
 npm run prisma:seed
 ```
-Cria um organizador (`demo@nectone.com`), participantes (`participante@nectone.com` e outros), uma comunidade, eventos passados e futuros, inscrições, check-ins e avaliações. Todas as contas usam a senha `Demo@123`. Rodar de novo não duplica nada.
+Cria um organizador (`criador@nectone.com`) com comunidades e eventos passados, futuros, esgotado e rascunho, e um participante (`cliente@nectone.com`) com inscrições, ingresso pago, presenças, avaliação e lista de espera. As duas contas usam a senha `Nect@2026`. Rodar de novo recria esses dados do zero (apaga só os usuários do seed). As capas são baixadas da internet e enviadas para o storage configurado; sem internet, os eventos ficam com o gradiente padrão.
 
 > Os testes usam o mesmo banco do desenvolvimento e alguns apagam usuários; depois de `npm test`, rode o seed de novo se for usar as contas de demonstração.
+
+### Rodando back e front juntos
+1. Suba o Postgres e rode o back (`npm run dev`, porta 3333).
+2. Em outro terminal, rode o front (ver `../front/README.md`, porta 3000). O `CORS_ORIGIN` do `.env` já vem apontando para `http://localhost:3000`.
+
+## Docker
+
+O `Dockerfile` gera a imagem de produção: compila o TypeScript e, ao subir, roda `prisma migrate deploy` antes de iniciar a API (porta 3333, usuário sem root).
+
+```bash
+docker build -t nectone-back .
+docker run --env-file .env -p 3333:3333 nectone-back
+```
+
+Num container, `localhost` é o próprio container: aponte `DATABASE_URL` para um host acessível (ex: `host.docker.internal` para o Postgres da sua máquina).
+
+Em produção, o back roda junto com front, Postgres, MinIO e Caddy (HTTPS) num Docker Compose. O `docker-compose.yml`, o `Caddyfile` e o `deploy.sh` ficam na pasta `deploy/` da raiz do projeto, fora deste repositório. Com o compose no ar, o seed roda com `docker compose exec -T back npx tsx prisma/seed.ts`.
 
 ## Endpoints
 
